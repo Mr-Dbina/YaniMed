@@ -6,6 +6,7 @@ import { ProcessingJobRepository, type ClaimedJob } from './processing-job.repos
 import { classifyProcessingError } from './processing-error.js';
 import { retryDelayMs } from './retry-policy.js';
 import { LeaseLostError, type JobContext } from './processing-job.types.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 function readPositiveInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -29,12 +30,34 @@ export class DocumentProcessingService {
     @Inject(ProcessingJobRepository) private readonly jobs: ProcessingJobRepository,
     @Optional() private readonly extraction?: PdfExtractionService,
     @Optional() private readonly embeddings?: EmbeddingService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
+
+  private task(
+    documentId: string,
+    dedupeKey: string,
+    title: string,
+    message: string,
+    eventType: string,
+  ): Promise<unknown> | undefined {
+    if (!this.notifications) return undefined;
+    return this.notifications.emitForDocument(documentId, {
+      category: 'TASKS',
+      eventType,
+      title,
+      message,
+      href: '/subjects',
+      dedupeKey,
+    }).catch(() => undefined);
+  }
 
   schedule(documentId: string): void {
     void (async () => {
       try {
-        await this.jobs.enqueue(documentId, this.maxAttempts);
+        const jobId = await this.jobs.enqueue(documentId, this.maxAttempts);
+        if (jobId) {
+          void this.task(documentId, `task:processing:${jobId}:queued`, 'Task created', 'Your task has been created.', 'PROCESSING_QUEUED');
+        }
       } catch (error) {
         this.logger.warn(`Unable to enqueue document ${documentId}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -75,6 +98,7 @@ export class DocumentProcessingService {
 
   private async runJob(job: ClaimedJob, claimedAt: number): Promise<void> {
     const ctx = this.jobs.createContext(job);
+    void this.task(job.documentId, `task:processing:${job.id}:running`, 'Task processing', 'Your task is now processing.', 'PROCESSING_RUNNING');
     let localLeaseUntil = claimedAt + this.leaseMs;
     let heartbeatInFlight = false;
     let finished = false;
@@ -142,6 +166,7 @@ export class DocumentProcessingService {
         : undefined;
 
       if (retryDelay === undefined) {
+        void this.task(job.documentId, `task:processing:${job.id}:failed`, 'Task failed', 'Your task failed.', 'PROCESSING_FAILED');
         this.logger.warn(`Processing job ${job.id} failed with policy ${classified.policy}.`);
       } else {
         this.logger.warn(`Processing job ${job.id} scheduled for retry with policy ${classified.policy}: code=${errorCode} attempt=${job.attempt} delayMs=${retryDelay}.`);
@@ -190,6 +215,7 @@ export class DocumentProcessingService {
     }
 
     await this.jobs.complete({ job, success: true });
+    void this.task(job.documentId, `task:processing:${job.id}:succeeded`, 'Task completed', 'Your task has been completed.', 'PROCESSING_SUCCEEDED');
   }
 
   private timeBudgetExceeded(): Error {

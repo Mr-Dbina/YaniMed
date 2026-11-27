@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { documentMetadata, documentMetadataSelect } from '../documents/document-metadata.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 @Injectable()
 export class SubjectsService {
@@ -13,19 +14,19 @@ export class SubjectsService {
     @Optional() @Inject(StorageService) private readonly storage?: StorageService,
   ) {}
 
-  async list() {
+  async list(userId: string = resolveDefaultUserId()) {
     try {
       const rows = await this.prisma.subject.findMany({
-        where: { status: 'ACTIVE' },
+        where: { userId, status: 'ACTIVE' },
         select: subjectSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
       return rows.map(subjectMetadata);
     } catch { throw new ServiceUnavailableException('Subjects unavailable. Please try again later.'); }
   }
 
-  async get(id: string) {
+  async get(id: string, userId: string = resolveDefaultUserId()) {
     try {
-      const row = await this.prisma.subject.findUnique({ where: { id }, select: subjectSelect });
+      const row = await this.prisma.subject.findUnique({ where: { id, userId }, select: subjectSelect });
       if (!row || row.status !== 'ACTIVE') throw new NotFoundException('Subject not found.');
       return subjectMetadata(row);
     } catch (error) {
@@ -34,14 +35,14 @@ export class SubjectsService {
     }
   }
 
-  async rename(id: string, name: string) {
+  async rename(id: string, name: string, userId: string = resolveDefaultUserId()) {
     const trimmed = name.trim();
     if (!trimmed) throw new ConflictException('Subject name is required.');
-    const existing = await this.prisma.subject.findUnique({ where: { id }, select: { status: true } });
+    const existing = await this.prisma.subject.findUnique({ where: { id, userId }, select: { status: true } });
     if (!existing || existing.status !== 'ACTIVE') throw new NotFoundException('Subject not found.');
     try {
       const row = await this.prisma.subject.update({
-        where: { id }, data: { name: trimmed }, select: subjectSelect,
+        where: { id, userId }, data: { name: trimmed }, select: subjectSelect,
       });
       return subjectMetadata(row);
     } catch (error) {
@@ -52,8 +53,8 @@ export class SubjectsService {
     }
   }
 
-  async documents(subjectId: string) {
-    await this.get(subjectId);
+  async documents(subjectId: string, userId: string = resolveDefaultUserId()) {
+    await this.get(subjectId, userId);
     try {
       const rows = await this.prisma.document.findMany({
         where: { subjectId }, select: documentMetadataSelect,
@@ -63,12 +64,12 @@ export class SubjectsService {
     } catch { throw new ServiceUnavailableException('Documents unavailable. Please try again later.'); }
   }
 
-  async delete(subjectId: string) {
+  async delete(subjectId: string, userId: string = resolveDefaultUserId()) {
     const subject = await this.prisma.subject.findUnique({
       where: { id: subjectId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, userId: true },
     });
-    if (!subject) {
+    if (!subject || subject.userId !== userId) {
       throw new HttpException({ code: 'SUBJECT_NOT_FOUND', message: 'Subject not found.' }, HttpStatus.NOT_FOUND);
     }
 
@@ -152,7 +153,7 @@ export class SubjectsService {
         }
       }
 
-      await tx.subject.delete({ where: { id: subjectId } });
+      await tx.subject.delete({ where: { id: subjectId, userId } });
 
       if (pdfObjectIdsToDelete.length > 0) {
         await tx.pdfObject.deleteMany({

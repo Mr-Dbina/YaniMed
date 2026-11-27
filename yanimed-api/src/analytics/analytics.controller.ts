@@ -3,14 +3,11 @@ import {
   Get,
   Inject,
   Query,
-  UseFilters,
-  UseGuards,
   ValidationPipe,
   type Type,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { MockTestErrorFilter } from '../mock-test/mock-test-error.filter.js';
-import { MockTestGuard } from '../mock-test/mock-test.guard.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AnalyticsQueryDto, type AnalyticsSummaryResponse } from './analytics.dto.js';
 import { AnalyticsService } from './analytics.service.js';
 
@@ -23,9 +20,7 @@ function validated(expectedType: Type<unknown>): ValidationPipe {
   });
 }
 
-@ApiTags('Analytics (local development)')
-@UseGuards(MockTestGuard)
-@UseFilters(MockTestErrorFilter)
+@ApiTags('Analytics')
 @Controller('analytics')
 export class AnalyticsController {
   constructor(@Inject(AnalyticsService) private readonly analytics: AnalyticsService) {}
@@ -35,8 +30,9 @@ export class AnalyticsController {
     summary: 'Get analytics summary with optional subject, topic, and date range filters',
   })
   async summary(
+    @CurrentUser() user: { id: string },
     @Query(validated(AnalyticsQueryDto)) query: AnalyticsQueryDto,
   ): Promise<AnalyticsSummaryResponse> {
-    return this.analytics.getSummary(query);
+    return this.analytics.getSummary(query, user.id);
   }
 }

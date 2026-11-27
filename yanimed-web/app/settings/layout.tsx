@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, type ReactNode, Suspense } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { SettingsNav } from "@/components/settings/settings-nav";
+import { useI18n } from "@/lib/i18n";
+import { getLastNonSettingsPath } from "@/lib/settings-context";
 
 /**
  * Settings is its own full-page layout. It sits at app/settings/ - outside any
@@ -17,6 +18,7 @@ import { SettingsNav } from "@/components/settings/settings-nav";
 function SettingsLayoutInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { t } = useI18n();
   const isIndex = pathname === "/settings";
 
   // Desktop keeps the old /settings -> /settings/general behaviour. On mobile
@@ -33,9 +35,14 @@ function SettingsLayoutInner({ children }: { children: ReactNode }) {
 
       <main className="settings-layout__main">
         {isIndex ? null : (
-          <Link href="/settings" className="settings-mobile-back" aria-label="Back to settings">
+          <button
+            type="button"
+            className="settings-mobile-back"
+            aria-label={t("Back to app")}
+            onClick={() => router.push(getLastNonSettingsPath())}
+          >
             <ArrowLeft size={18} strokeWidth={1.7} aria-hidden="true" />
-          </Link>
+          </button>
         )}
         {children}
       </main>

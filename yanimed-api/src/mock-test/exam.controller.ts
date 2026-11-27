@@ -28,12 +28,14 @@ import {
   type CreateAttemptResponse,
   type DiscardAttemptResponse,
   type QuestionProgressResponse,
+  type RecentAttemptDto,
   type ReviewNavigatorResponse,
   type StartAttemptResponse,
   type SubjectOverviewResponse,
 } from './exam.service.js';
 import { MockTestErrorFilter } from './mock-test-error.filter.js';
 import { MockTestGuard } from './mock-test.guard.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 
 function validated(expectedType: Type<unknown>): ValidationPipe {
   return new ValidationPipe({
@@ -44,9 +46,9 @@ function validated(expectedType: Type<unknown>): ValidationPipe {
   });
 }
 
-@ApiTags('Mock Test (local development)')
-@UseGuards(MockTestGuard)
+@ApiTags('Mock Test')
 @UseFilters(MockTestErrorFilter)
+@UseGuards(MockTestGuard)
 @Controller('mock-test')
 export class ExamController {
   constructor(@Inject(ExamService) private readonly exam: ExamService) {}
@@ -55,9 +57,10 @@ export class ExamController {
   @Get('subjects/:subjectId/overview')
   @ApiOperation({ summary: 'Unfinished attempt and eligible question count' })
   overview(
+    @CurrentUser() user: { id: string },
     @Param('subjectId', new ParseUUIDPipe()) subjectId: string,
   ): Promise<SubjectOverviewResponse> {
-    return this.exam.getSubjectOverview(subjectId);
+    return this.exam.getSubjectOverview(subjectId, user.id);
   }
 
   /** Duplicate unfinished attempts are refused by a DB rule, not the client. */
@@ -65,9 +68,10 @@ export class ExamController {
   @HttpCode(201)
   @ApiOperation({ summary: 'Create a READY attempt for one subject' })
   create(
+    @CurrentUser() user: { id: string },
     @Param('subjectId', new ParseUUIDPipe()) subjectId: string,
   ): Promise<CreateAttemptResponse> {
-    return this.exam.createAttempt(subjectId);
+    return this.exam.createAttempt(subjectId, undefined, user.id);
   }
 
   /** Server increments sessionVersion, making older sessions stale. */
@@ -75,19 +79,21 @@ export class ExamController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Start or resume an attempt' })
   start(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
   ): Promise<StartAttemptResponse> {
-    return this.exam.startAttempt(attemptId);
+    return this.exam.startAttempt(attemptId, user.id);
   }
 
   /** Read-only. A stale session is 409, never a silently different question. */
   @Get('attempts/:attemptId/current')
   @ApiOperation({ summary: 'Current exam-safe question' })
   current(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
     @Query(validated(SessionVersionQueryDto)) query: SessionVersionQueryDto,
   ): Promise<ExamQuestionDto | null> {
-    return this.exam.getCurrentQuestion(attemptId, query.sessionVersion);
+    return this.exam.getCurrentQuestion(attemptId, query.sessionVersion, user.id);
   }
 
   /** The server computes the next position; the client never supplies it. */
@@ -95,10 +101,11 @@ export class ExamController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Answer the current question' })
   answer(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
     @Body(validated(AnswerBody)) body: AnswerBody,
   ): Promise<QuestionProgressResponse> {
-    return this.exam.answerQuestion(attemptId, body);
+    return this.exam.answerQuestion(attemptId, body, user.id);
   }
 
   /** The engine decides whether a skip is allowed. */
@@ -106,20 +113,22 @@ export class ExamController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Skip an unseen question' })
   skip(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
     @Body(validated(SkipBody)) body: SkipBody,
   ): Promise<QuestionProgressResponse> {
-    return this.exam.skipQuestion(attemptId, body);
+    return this.exam.skipQuestion(attemptId, body, user.id);
   }
 
   /** Neutral navigator: stem and choices plus the selected id, no correctness. */
   @Get('attempts/:attemptId/review-navigator')
   @ApiOperation({ summary: 'Answer state before submit' })
   navigator(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
     @Query(validated(SessionVersionQueryDto)) query: SessionVersionQueryDto,
   ): Promise<ReviewNavigatorResponse> {
-    return this.exam.getReviewNavigator(attemptId, query.sessionVersion);
+    return this.exam.getReviewNavigator(attemptId, query.sessionVersion, user.id);
   }
 
   /** Idempotent: a replay on a COMPLETED attempt returns the stored result. */
@@ -127,6 +136,7 @@ export class ExamController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Submit once and read the result' })
   submit(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
     @Body(validated(SubmitBody)) body: SubmitBody,
   ): Promise<ResultDto> {
@@ -134,6 +144,7 @@ export class ExamController {
       attemptId,
       body.sessionVersion,
       body.idempotencyKey,
+      user.id,
     );
   }
 
@@ -141,18 +152,20 @@ export class ExamController {
   @Get('attempts/:attemptId/result')
   @ApiOperation({ summary: 'Stored result' })
   result(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
   ): Promise<ResultDto> {
-    return this.exam.getResult(attemptId);
+    return this.exam.getResult(attemptId, user.id);
   }
 
   /** Review is available only after COMPLETED; the stored score never changes. */
   @Get('attempts/:attemptId/review')
   @ApiOperation({ summary: 'Full review with correctness and citations' })
   review(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
   ): Promise<ReviewDto> {
-    return this.exam.getReview(attemptId);
+    return this.exam.getReview(attemptId, user.id);
   }
 
   /** ABANDONED frees the subject slot for a new attempt. */
@@ -160,8 +173,19 @@ export class ExamController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Discard an unfinished attempt' })
   discard(
+    @CurrentUser() user: { id: string },
     @Param('attemptId', new ParseUUIDPipe()) attemptId: string,
   ): Promise<DiscardAttemptResponse> {
-    return this.exam.discardAttempt(attemptId);
+    return this.exam.discardAttempt(attemptId, user.id);
+  }
+
+  /** Recent completed attempts for the signed-in user. */
+  @Get('attempts/recent')
+  @ApiOperation({ summary: 'Recent completed mock test attempts' })
+  recent(
+    @CurrentUser() user: { id: string },
+    @Query('limit') limit?: string,
+  ): Promise<RecentAttemptDto[]> {
+    return this.exam.getRecentAttempts(user.id, limit ? parseInt(limit, 10) : 10);
   }
 }

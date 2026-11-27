@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/empty-state";
 import { getSubjectDocuments } from "@/lib/backend-api";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import type { Subject } from "@/lib/types";
+import { Pencil, Trash2 } from "lucide-react";
 
 interface SubjectGridProps {
   subjects: Subject[];
@@ -344,19 +345,21 @@ export function SubjectGrid({
                               startRename(subject);
                             }}
                           >
+                            <Pencil size={18} strokeWidth={2} className="sidebar__icon" aria-hidden="true" />
                             <span className="subject-detail__menu-label">Rename</span>
                           </button>
                           <div className="subject-detail__menu-divider" />
                           <button
                             type="button"
                             role="menuitem"
-                            className="subject-detail__menu-item"
+                            className="subject-detail__menu-item text-destructive"
                             onClick={() => {
                               setMenuId(null);
                               setDeleteError(null);
                               setPendingDeleteId(subject.id);
                             }}
                           >
+                            <Trash2 size={18} strokeWidth={2} className="sidebar__icon" aria-hidden="true" />
                             <span className="subject-detail__menu-label">Delete</span>
                           </button>
                         </div>
@@ -378,7 +381,7 @@ export function SubjectGrid({
                         setAddPdfId(subject.id);
                       }}
                     >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                         <path d="M12 5v14M5 12h14" />
                       </svg>
                       Add PDF

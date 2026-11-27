@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
+import { AuthProvider } from "@/lib/supabase/auth-provider";
+import { SettingsProvider } from "@/lib/settings-context";
+import { I18nProvider } from "@/lib/i18n";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -25,7 +28,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           diffs. Deliberately one level deep - it covers <body>'s own
           attributes only, so real mismatches deeper in the tree still warn. */}
       <body suppressHydrationWarning className="font-sans">
-        <ThemeProvider>{children}</ThemeProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <SettingsProvider>
+              <I18nProvider>{children}</I18nProvider>
+            </SettingsProvider>
+          </ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );

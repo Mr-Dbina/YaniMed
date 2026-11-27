@@ -5,14 +5,24 @@ import { useState } from "react";
 interface ToggleProps {
   label: string;
   defaultChecked?: boolean;
-  /** "green" for the Voice page, "dark" for the personalization switches. */
-  variant?: "green" | "dark";
+  checked?: boolean;
+  onChange?: (next: boolean) => void;
+  /** Kept for compatibility; every variant renders pink when checked. */
+  variant?: "green" | "dark" | "pink";
+  disabled?: boolean;
 }
 
 /** Accessible on/off switch. Space and Enter both toggle via the native button. */
-export function Toggle({ label, defaultChecked = false, variant = "green" }: ToggleProps) {
-  // TODO: persist across reloads - the app has no settings persistence yet.
-  const [on, setOn] = useState(defaultChecked);
+export function Toggle({
+  label,
+  defaultChecked = false,
+  checked,
+  onChange,
+  variant = "pink",
+  disabled = false,
+}: ToggleProps) {
+  const [internal, setInternal] = useState(defaultChecked);
+  const on = checked ?? internal;
 
   return (
     <button
@@ -20,7 +30,12 @@ export function Toggle({ label, defaultChecked = false, variant = "green" }: Tog
       role="switch"
       aria-checked={on}
       aria-label={label}
-      onClick={() => setOn((v) => !v)}
+      disabled={disabled}
+      onClick={() => {
+        const next = !on;
+        if (checked === undefined) setInternal(next);
+        onChange?.(next);
+      }}
       className={`setting-toggle setting-toggle--${variant}${on ? " setting-toggle--on" : ""}`}
     >
       <span className="setting-toggle__knob" />

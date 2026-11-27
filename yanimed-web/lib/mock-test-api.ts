@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 
 const TIMEOUT_MS = 30_000;
 
@@ -284,7 +284,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const headers: HeadersInit = init?.body
       ? { "Content-Type": "application/json", ...init.headers }
       : init?.headers ?? {};
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetchWithAuth(path, {
       ...init,
       headers,
       signal: controller.signal,
@@ -326,7 +326,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       );
     }
     throw new MockTestApiError(
-      `Could not reach the Mock Test API at ${API_BASE_URL}. Check the server and try again.`,
+      `Could not reach the Mock Test API. Check the server and try again.`,
     );
   } finally {
     clearTimeout(timer);

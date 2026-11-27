@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { ROGER_VOICE_ID } from './synthesize.dto.js';
+import { getVoicePreferences } from '../settings/voice-preferences.js';
+import {
+  DEFAULT_VOICE_ID,
+  publicVoiceOptions,
+  resolveProviderVoiceId,
+} from './voices.js';
 import type { AudioUpload } from './audio.validation.js';
 import type {
   SpeechToTextProvider,
@@ -34,11 +39,26 @@ export class VoiceService {
     return this.tts.name;
   }
 
-  synthesize(text: string, voiceId = ROGER_VOICE_ID): Promise<Buffer> {
-    return this.tts.synthesize(text, voiceId);
+  getVoices(): Array<{ id: string; label: string; description: string }> {
+    return publicVoiceOptions();
   }
 
-  transcribe(file: AudioUpload): Promise<{ text: string }> {
-    return this.stt.transcribe(file);
+  async synthesize(
+    text: string,
+    voiceId?: string,
+    userId?: string,
+  ): Promise<Buffer> {
+    const preferences = userId ? await getVoicePreferences(userId) : null;
+    const selected = voiceId ?? preferences?.voiceId ?? DEFAULT_VOICE_ID;
+    return this.tts.synthesize(
+      text,
+      resolveProviderVoiceId(selected),
+      preferences?.voiceLanguage,
+    );
+  }
+
+  async transcribe(file: AudioUpload, userId?: string): Promise<{ text: string }> {
+    const preferences = userId ? await getVoicePreferences(userId) : null;
+    return this.stt.transcribe(file, preferences?.voiceLanguage);
   }
 }

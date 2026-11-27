@@ -12,6 +12,7 @@ import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import type { Subject } from "@/lib/types";
 import { processingPresentation } from "@/lib/processing-state";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
+import { Pencil, Trash2 } from "lucide-react";
 
 /** A subject uses the chat layout once it exists on the backend or has a local PDF. */
 export function isChatSubject(subject: Subject): boolean {
@@ -151,7 +152,7 @@ export function SubjectDetail({
         aria-expanded={isMenuOpen}
         onClick={() => setIsMenuOpen((value) => !value)}
       >
-        <svg viewBox="0 0 24 24" width="22" height={22} fill="currentColor">
+        <svg viewBox="0 0 24 24" width="22" height={22} fill="currentColor" aria-hidden="true">
           <circle cx="12" cy="5" r="1.8" />
           <circle cx="12" cy="12" r="1.8" />
           <circle cx="12" cy="19" r="1.8" />
@@ -187,20 +188,18 @@ export function SubjectDetail({
               className="subject-detail__menu-item"
               onClick={startRename}
             >
-              <img src="/images/pencil.png" alt="" width={18} height={18} className="icon-mono" />
+              <Pencil size={18} strokeWidth={2} className="sidebar__icon" aria-hidden="true" />
               <span className="subject-detail__menu-label">Rename</span>
-              <span className="subject-detail__menu-shortcut">R</span>
             </button>
             <div className="subject-detail__menu-divider" />
             <button
               type="button"
               role="menuitem"
-              className="subject-detail__menu-item"
+              className="subject-detail__menu-item text-destructive"
               onClick={handleDelete}
             >
-              <img src="/images/delete.png" alt="" width={18} height={18} />
+              <Trash2 size={18} strokeWidth={2} className="sidebar__icon" aria-hidden="true" />
               <span className="subject-detail__menu-label">Delete</span>
-              <span className="subject-detail__menu-shortcut">D</span>
             </button>
           </div>
         </>
@@ -275,6 +274,7 @@ export function SubjectDetail({
               setPdfOpen(open);
               if (open) setIsMenuOpen(false);
             }}
+            onAddPdf={backendSubjectId ? handleAddPdf : undefined}
             leftHeader={null}
           />
         </>

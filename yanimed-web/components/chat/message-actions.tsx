@@ -43,7 +43,7 @@ export function MessageActions({
 
   return (
     <div
-      className={`message-actions flex items-center gap-1 pt-1.5 ${align === "end" ? "justify-end" : "justify-start"} ${hidden} transition-opacity duration-150`}
+      className={`message-actions flex items-center gap-2 pt-1.5 ${align === "end" ? "justify-end" : "justify-start"} ${hidden} transition-opacity duration-150`}
     >
       {actions.map((action) => (
         <span key={action.id} className="group/action relative inline-flex">
@@ -53,10 +53,10 @@ export function MessageActions({
             aria-pressed={action.active ?? undefined}
             disabled={action.disabled}
             onClick={action.onClick}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex h-8.5 w-8.5 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-50 ${
               action.active
-                ? "text-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "text-foreground bg-muted"
+                : "text-muted-foreground hover:bg-[rgba(0,0,0,0.06)] dark:hover:bg-[rgba(255,255,255,0.08)]"
             }`}
           >
             {action.icon}

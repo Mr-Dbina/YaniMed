@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ChatGuard } from '../chat/chat.guard.js';
 import { DocumentProcessingService } from '../document-processing/document-processing.service.js';
 import { ProcessingJobRepository } from '../document-processing/processing-job.repository.js';
@@ -33,6 +34,7 @@ const FAILURE_MESSAGES: Record<string, string> = {
   STORAGE_PERMANENT: 'Document storage failed. Resolve the storage error, then retry.',
   DB_TRANSIENT: 'The database was temporarily unavailable. Retry the document.',
   PROCESSING_FAILED: 'Document processing failed. Retry the document.',
+  MISSING_OBJECT: 'The stored PDF is missing. Restore it from backup, then retry.',
 };
 
 function failureCodeFor(errorCode: string | null | undefined): string {
@@ -41,7 +43,8 @@ function failureCodeFor(errorCode: string | null | undefined): string {
     : 'PROCESSING_FAILED';
 }
 
-@ApiTags('Documents (local development)')
+@ApiTags('Documents')
+@UseGuards(ChatGuard)
 @Controller('documents')
 export class DocumentStatusController {
   constructor(
@@ -52,13 +55,16 @@ export class DocumentStatusController {
 
   @Get(':documentId/status')
   @ApiOperation({ summary: 'Read persisted processing state and retry availability' })
-  async status(@Param('documentId', new ParseUUIDPipe()) id: string) {
+  async status(@CurrentUser() user: { id: string }, @Param('documentId', new ParseUUIDPipe()) id: string) {
     try {
       const [row, job] = await Promise.all([
         this.prisma.document.findUnique({ where: { id }, select: documentMetadataSelect }),
         this.jobs.getLatestJob(id),
       ]);
       if (!row) throw new NotFoundException('Document not found.');
+      // Verify ownership via subject
+      const subject = await this.prisma.subject.findUnique({ where: { id: row.subjectId }, select: { userId: true } });
+      if (!subject || subject.userId !== user.id) throw new NotFoundException('Document not found.');
 
       const failed = row.status === 'FAILED';
       const activeJob = job !== null && ACTIVE_JOB_STATUSES.has(job.status);
@@ -84,10 +90,14 @@ export class DocumentStatusController {
 
   @Post(':documentId/retry')
   @HttpCode(202)
-  @UseGuards(ChatGuard)
   @ApiOperation({ summary: 'Queue a new processing attempt for a failed document' })
-  async retry(@Param('documentId', new ParseUUIDPipe()) id: string) {
+  async retry(@CurrentUser() user: { id: string }, @Param('documentId', new ParseUUIDPipe()) id: string) {
     try {
+      const document = await this.prisma.document.findUnique({ where: { id }, select: { subjectId: true } });
+      if (!document) throw new NotFoundException('Document not found.');
+      const subject = await this.prisma.subject.findUnique({ where: { id: document.subjectId }, select: { userId: true } });
+      if (!subject || subject.userId !== user.id) throw new NotFoundException('Document not found.');
+      
       await this.processing.retry(id);
       return { documentId: id, status: 'QUEUED' };
     } catch (error) {

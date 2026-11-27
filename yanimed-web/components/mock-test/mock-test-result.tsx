@@ -2,6 +2,7 @@
 
 import { Trophy } from "lucide-react";
 import type { ExamResult } from "@/lib/mock-test-api";
+import { StudyAidNotice } from "./study-aid-notice";
 
 interface MockTestResultProps {
   result: ExamResult;
@@ -136,6 +137,8 @@ export function MockTestResult({
           </div>
         )}
       </div>
+
+      <StudyAidNotice />
     </section>
   );
 }

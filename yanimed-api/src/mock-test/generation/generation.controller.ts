@@ -15,6 +15,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { MockTestErrorFilter } from '../mock-test-error.filter.js';
 import { MockTestGuard } from '../mock-test.guard.js';
+import { CurrentUser } from '../../auth/current-user.decorator.js';
 import {
   CreateGenerationJobBody,
   type ActiveGenerationJobResponse,
@@ -33,10 +34,10 @@ function validated(expectedType: Type<unknown>): ValidationPipe {
   });
 }
 
-/** Generation routes. All are local-only and behind the Mock Test flag. */
-@ApiTags('Mock Test (local development)')
-@UseGuards(MockTestGuard)
+/** Generation routes. */
+@ApiTags('Mock Test')
 @UseFilters(MockTestErrorFilter)
+@UseGuards(MockTestGuard)
 @Controller('mock-test')
 export class GenerationController {
   constructor(
@@ -49,34 +50,38 @@ export class GenerationController {
   @HttpCode(201)
   @ApiOperation({ summary: 'Start a generation job for READY documents' })
   create(
+    @CurrentUser() user: { id: string },
     @Param('subjectId', new ParseUUIDPipe()) subjectId: string,
     @Body(validated(CreateGenerationJobBody)) body: CreateGenerationJobBody,
   ): Promise<CreateGenerationJobResponse> {
-    return this.generation.createJob(subjectId, body.idempotencyKey);
+    return this.generation.createJob(subjectId, body.idempotencyKey, user.id);
   }
 
   @Get('subjects/:subjectId/generation-jobs/active')
   @ApiOperation({ summary: 'The unfinished generation job of a subject' })
   active(
+    @CurrentUser() user: { id: string },
     @Param('subjectId', new ParseUUIDPipe()) subjectId: string,
   ): Promise<ActiveGenerationJobResponse> {
-    return this.generation.getActiveJob(subjectId);
+    return this.generation.getActiveJob(subjectId, user.id);
   }
 
   @Get('generation-jobs/:jobId')
   @ApiOperation({ summary: 'Progress without question text' })
   progress(
+    @CurrentUser() user: { id: string },
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
   ): Promise<GenerationProgressDto> {
-    return this.generation.getProgress(jobId);
+    return this.generation.getProgress(jobId, user.id);
   }
 
   @Post('generation-jobs/:jobId/cancel')
   @HttpCode(200)
   @ApiOperation({ summary: 'Request cancellation of an unfinished job' })
   cancel(
+    @CurrentUser() user: { id: string },
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
   ): Promise<CancelGenerationJobResponse> {
-    return this.generation.cancelJob(jobId);
+    return this.generation.cancelJob(jobId, user.id);
   }
 }

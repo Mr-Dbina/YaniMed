@@ -19,13 +19,16 @@ import {
 } from './exam.errors.js';
 import type {
   QuestionProgressResponse,
+  RecentAttemptDto,
   ReviewNavigatorResponse,
   SubjectOverviewResponse,
 } from './exam.service.js';
 import { ExamService } from './exam.service.js';
 import { MockTestErrorFilter } from './mock-test-error.filter.js';
 import { MockTestGuard } from './mock-test.guard.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
 
+const USER_ID = LEGACY_USER_ID;
 const SUBJECT_ID = '11111111-1111-4111-8111-111111111111';
 const ATTEMPT_ID = '22222222-2222-4222-8222-222222222222';
 const CHOICE_ID = '33333333-3333-4333-8333-333333333333';
@@ -44,6 +47,7 @@ const exam = {
   getResult: vi.fn(),
   getReview: vi.fn(),
   discardAttempt: vi.fn(),
+  getRecentAttempts: vi.fn(),
 };
 
 type ServiceKey = keyof typeof exam;
@@ -117,6 +121,27 @@ const OVERVIEW: SubjectOverviewResponse = {
   generationJob: null,
 };
 
+const RECENT_ATTEMPTS: RecentAttemptDto[] = [
+  {
+    attemptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    subjectId: SUBJECT_ID,
+    subjectName: 'ZZ Test Subject',
+    score: 22,
+    total: 25,
+    percentage: 88,
+    completedAt: new Date('2026-01-15T10:30:00.000Z'),
+  },
+  {
+    attemptId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    subjectId: SUBJECT_ID,
+    subjectName: 'ZZ Test Subject',
+    score: 18,
+    total: 25,
+    percentage: 72,
+    completedAt: new Date('2026-01-10T14:20:00.000Z'),
+  },
+];
+
 const ANSWER_BODY = {
   sessionVersion: 1,
   position: 1,
@@ -144,7 +169,16 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/subjects/${SUBJECT_ID}/overview`,
     service: 'getSubjectOverview',
     response: OVERVIEW,
-    args: [SUBJECT_ID],
+    args: [SUBJECT_ID, USER_ID],
+    status: 200,
+  },
+  {
+    name: 'GET recent attempts',
+    method: 'get',
+    url: `/mock-test/attempts/recent`,
+    service: 'getRecentAttempts',
+    response: RECENT_ATTEMPTS,
+    args: [USER_ID, 10],
     status: 200,
   },
   {
@@ -153,7 +187,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/subjects/${SUBJECT_ID}/attempts`,
     service: 'createAttempt',
     response: { attemptId: ATTEMPT_ID, status: 'READY' },
-    args: [SUBJECT_ID],
+    args: [SUBJECT_ID, undefined, USER_ID],
     status: 201,
   },
   {
@@ -162,7 +196,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/start`,
     service: 'startAttempt',
     response: { attemptId: ATTEMPT_ID, sessionVersion: 1, question: QUESTION },
-    args: [ATTEMPT_ID],
+    args: [ATTEMPT_ID, USER_ID],
     status: 200,
   },
   {
@@ -171,7 +205,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/current?sessionVersion=1`,
     service: 'getCurrentQuestion',
     response: QUESTION,
-    args: [ATTEMPT_ID, 1],
+    args: [ATTEMPT_ID, 1, USER_ID],
     status: 200,
   },
   {
@@ -181,7 +215,7 @@ const ROUTES: RouteCase[] = [
     body: ANSWER_BODY,
     service: 'answerQuestion',
     response: PROGRESS,
-    args: [ATTEMPT_ID, ANSWER_BODY],
+    args: [ATTEMPT_ID, ANSWER_BODY, USER_ID],
     status: 200,
   },
   {
@@ -191,7 +225,7 @@ const ROUTES: RouteCase[] = [
     body: SKIP_BODY,
     service: 'skipQuestion',
     response: PROGRESS,
-    args: [ATTEMPT_ID, SKIP_BODY],
+    args: [ATTEMPT_ID, SKIP_BODY, USER_ID],
     status: 200,
   },
   {
@@ -200,7 +234,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/review-navigator?sessionVersion=1`,
     service: 'getReviewNavigator',
     response: NAVIGATOR,
-    args: [ATTEMPT_ID, 1],
+    args: [ATTEMPT_ID, 1, USER_ID],
     status: 200,
   },
   {
@@ -210,7 +244,7 @@ const ROUTES: RouteCase[] = [
     body: SUBMIT_BODY,
     service: 'submitAttempt',
     response: RESULT,
-    args: [ATTEMPT_ID, 1, KEY],
+    args: [ATTEMPT_ID, 1, KEY, USER_ID],
     status: 200,
   },
   {
@@ -219,7 +253,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/result`,
     service: 'getResult',
     response: RESULT,
-    args: [ATTEMPT_ID],
+    args: [ATTEMPT_ID, USER_ID],
     status: 200,
   },
   {
@@ -228,7 +262,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/review`,
     service: 'getReview',
     response: REVIEW,
-    args: [ATTEMPT_ID],
+    args: [ATTEMPT_ID, USER_ID],
     status: 200,
   },
   {
@@ -237,7 +271,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/attempts/${ATTEMPT_ID}/discard`,
     service: 'discardAttempt',
     response: { attemptId: ATTEMPT_ID, status: 'ABANDONED' },
-    args: [ATTEMPT_ID],
+    args: [ATTEMPT_ID, USER_ID],
     status: 200,
   },
 ];
@@ -275,6 +309,10 @@ beforeAll(async () => {
   }).compile();
 
   app = moduleRef.createNestApplication();
+  app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+    req.user = { id: USER_ID };
+    next();
+  });
   await app.init();
 });
 
@@ -349,23 +387,26 @@ describe('ExamController pass-through', () => {
       .expect(200);
 
     expect(res.body).toEqual(plain(QUESTION));
-    expect(exam.getCurrentQuestion).toHaveBeenCalledWith(ATTEMPT_ID, 3);
+    expect(exam.getCurrentQuestion).toHaveBeenCalledWith(ATTEMPT_ID, 3, USER_ID);
   });
 });
 
 describe('ExamController validation', () => {
-  it.each(ROUTES)('$name rejects a malformed path id', async (route) => {
-    const badUrl = route.url
-      .split(SUBJECT_ID)
-      .join(BROKEN_UUID)
-      .split(ATTEMPT_ID)
-      .join(BROKEN_UUID);
+  it.each(ROUTES.filter((r) => r.url.includes(SUBJECT_ID) || r.url.includes(ATTEMPT_ID)))(
+    '$name rejects a malformed path id',
+    async (route) => {
+      const badUrl = route.url
+        .split(SUBJECT_ID)
+        .join(BROKEN_UUID)
+        .split(ATTEMPT_ID)
+        .join(BROKEN_UUID);
 
-    const res = await call(route, badUrl);
+      const res = await call(route, badUrl);
 
-    expect(res.status, route.name).toBe(400);
-    expectNoServiceCalls();
-  });
+      expect(res.status, route.name).toBe(400);
+      expectNoServiceCalls();
+    },
+  );
 
   it.each([
     ['sessionVersion 0', { ...ANSWER_BODY, sessionVersion: 0 }],

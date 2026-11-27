@@ -71,13 +71,18 @@ async function request<T>(
 export class ElevenLabsTtsProvider implements TextToSpeechProvider {
   readonly name = 'elevenlabs' as const;
 
-  async synthesize(text: string, voiceId: string): Promise<Buffer> {
+  async synthesize(text: string, voiceId: string, language?: string): Promise<Buffer> {
+    const explicitLanguage = language && language !== 'auto' ? language : undefined;
     return request(
       `text-to-speech/${voiceId}?output_format=mp3_44100_128`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-        body: JSON.stringify({ text, model_id: 'eleven_flash_v2_5' }),
+        body: JSON.stringify({
+          text,
+          model_id: 'eleven_flash_v2_5',
+          ...(explicitLanguage ? { language_code: explicitLanguage } : {}),
+        }),
       },
       async (res) => {
         if (!res.headers.get('content-type')?.includes('audio/mpeg'))
@@ -96,10 +101,11 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
 export class ElevenLabsSttProvider implements SpeechToTextProvider {
   readonly name = 'elevenlabs' as const;
 
-  async transcribe(file: AudioUpload): Promise<{ text: string }> {
+  async transcribe(file: AudioUpload, language?: string): Promise<{ text: string }> {
     const { type, extension } = validateAudio(file);
     const form = new FormData();
     form.set('model_id', 'scribe_v1');
+    if (language && language !== 'auto') form.set('language_code', language);
     form.set(
       'file',
       new Blob([new Uint8Array(file.buffer)], { type }),

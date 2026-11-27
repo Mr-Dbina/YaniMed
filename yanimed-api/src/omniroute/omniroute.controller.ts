@@ -9,6 +9,7 @@ import {
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OmniRouteService } from './omniroute.service.js';
 import { TestAnswerDto } from './dto/test-answer.dto.js';
+import { Public } from '../auth/public.decorator.js';
 
 /**
  * Development-only integration routes for the OmniRoute gateway.
@@ -29,11 +30,11 @@ export class OmniRouteController {
     }
   }
 
+  @Public()
   @Get('health')
   @ApiOperation({ summary: 'Check OmniRoute reachability (no secrets returned)' })
   @ApiOkResponse({ description: 'Gateway reachability report' })
   async health() {
-    this.assertLocalDevelopment();
     return this.omniroute.checkHealth();
   }
 

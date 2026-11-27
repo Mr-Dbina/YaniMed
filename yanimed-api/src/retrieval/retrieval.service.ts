@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmbeddingService, EMBEDDING_DIMENSIONS } from '../embeddings/embedding.service.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 const RRF_K = 60;
 const IVFFLAT_PROBES = 100;
@@ -61,7 +62,7 @@ export class RetrievalService {
     private readonly embeddings: EmbeddingService,
   ) {}
 
-  async retrieve(subjectId: string, question: string, options: RetrievalOptions = {}): Promise<RetrievalResult> {
+  async retrieve(subjectId: string, question: string, options: RetrievalOptions = {}, userId: string = resolveDefaultUserId()): Promise<RetrievalResult> {
     const trimmedQuestion = question?.trim();
     if (!trimmedQuestion) throw new ForbiddenException('A question is required.');
     const topK = Math.min(Math.max(options.topK ?? 5, 1), 50);
@@ -98,7 +99,9 @@ export class RetrievalService {
                (1 - (c."embedding" <=> ${literal}::vector))::float8 AS "score"
         FROM "Chunk" c
         JOIN "Document" d ON d."id" = c."documentId"
+        JOIN "Subject" s ON s."id" = d."subjectId"
         WHERE d."subjectId" = ${subjectId}
+          AND s."userId" = ${userId}::uuid
           AND d."status" = 'READY'
           AND c."embedding" IS NOT NULL
         ORDER BY c."embedding" <=> ${literal}::vector ASC, c."id" ASC
@@ -114,7 +117,9 @@ export class RetrievalService {
                c."extractionMethod"::text AS "extractionMethod"
         FROM "Chunk" c
         JOIN "Document" d ON d."id" = c."documentId"
+        JOIN "Subject" s ON s."id" = d."subjectId"
         WHERE d."subjectId" = ${subjectId}
+          AND s."userId" = ${userId}::uuid
           AND d."status" = 'READY'
           AND c."tsv" @@ websearch_to_tsquery('english', ${trimmedQuestion})
         ORDER BY ts_rank_cd(c."tsv", websearch_to_tsquery('english', ${trimmedQuestion})) DESC,
@@ -134,7 +139,9 @@ export class RetrievalService {
                (1 - (c."embedding" <=> ${literal}::vector))::float8 AS "score"
         FROM "Chunk" c
         JOIN "Document" d ON d."id" = c."documentId"
+        JOIN "Subject" s ON s."id" = d."subjectId"
         WHERE d."subjectId" = ${subjectId}
+          AND s."userId" = ${userId}::uuid
           AND d."status" = 'READY'
           AND c."embedding" IS NOT NULL
           AND c."id" IN (${Prisma.join(keywordOnlyIds)})

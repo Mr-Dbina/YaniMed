@@ -90,7 +90,7 @@ const SYSTEM_PROMPT = [
   'Set ambiguous to true when the page is unclear or two choices fit equally well.',
   'Return exactly ONE JSON object and nothing else: no prose, no code fence, no text before or after it.',
   'It has exactly these three keys, all always present:',
-  '- "verdicts": an array of EXACTLY 4 entries, one per choice, in order, with "index" 0 to 3. Each entry is one object with "index" (number), "verdict" (string) and "quote" (string): never a string, never an extra entry, never a bare entry object.',
+  '- "verdicts": an array of EXACTLY 4 entries, one per choice, in order, with "index" 0 to 3. Each entry is one object with "index" (number), "verdict" (string) and "quote" (string): never a string, never an extra entry, never a bare entry object. Never add an entry with index 4, a duplicate index, or a fifth flags object; put flags only on the top-level object.',
   '- "needsOutsideKnowledge": a boolean, always present, false when the page alone settles every choice.',
   '- "ambiguous": a boolean, always present, false when the page is clear.',
   'verdict must be exactly one of SUPPORTED, CONTRADICTED, NOT_ADDRESSED, in uppercase.',
@@ -325,22 +325,44 @@ export function parseVerifierResponse(text: string): VerifierResponse {
     throw new VerifierParseError('NOT_OBJECT');
   }
 
-  // Some replies put a trailing flags object inside the verdicts array, e.g.
-  // [entry, entry, entry, entry, { needsOutsideKnowledge, ambiguous }]. Lift
-  // those booleans onto the top-level flags and drop the extra element.
+  // Models sometimes emit a fifth element: a stray verdict (index 4 or a
+  // duplicate) or a flags-only object. Keep the first complete 0..3 set and
+  // lift any flags found on discarded elements. A partial set still fails.
   let rawVerdicts = body.verdicts;
   let trailingFlags: Record<string, unknown> | null = null;
-  if (Array.isArray(rawVerdicts) && rawVerdicts.length === 5) {
-    const extra = rawVerdicts[4];
-    if (
-      isRecord(extra) &&
-      !Object.hasOwn(extra, 'verdict') &&
-      !Object.hasOwn(extra, 'index') &&
-      (Object.hasOwn(extra, 'needsOutsideKnowledge') ||
-        Object.hasOwn(extra, 'ambiguous'))
-    ) {
-      trailingFlags = extra;
-      rawVerdicts = rawVerdicts.slice(0, 4);
+  if (
+    Array.isArray(rawVerdicts) &&
+    rawVerdicts.length > VERIFIER_EXPECTED_COUNT
+  ) {
+    const kept = new Map<number, unknown>();
+    const extra: unknown[] = [];
+    for (const entry of rawVerdicts) {
+      const index =
+        isRecord(entry) && typeof entry.index === 'number' ? entry.index : -1;
+      if (
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < VERIFIER_EXPECTED_COUNT &&
+        !kept.has(index)
+      ) {
+        kept.set(index, entry);
+      } else {
+        extra.push(entry);
+      }
+    }
+    if (kept.size === VERIFIER_EXPECTED_COUNT) {
+      rawVerdicts = Array.from({ length: VERIFIER_EXPECTED_COUNT }, (_, index) =>
+        kept.get(index),
+      );
+      for (const entry of extra) {
+        if (
+          isRecord(entry) &&
+          (Object.hasOwn(entry, 'needsOutsideKnowledge') ||
+            Object.hasOwn(entry, 'ambiguous'))
+        ) {
+          trailingFlags = entry;
+        }
+      }
     }
   }
 

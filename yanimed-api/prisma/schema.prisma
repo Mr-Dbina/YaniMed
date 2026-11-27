@@ -116,6 +116,54 @@ enum AiCallPurpose {
   EMBED
 }
 
+model User {
+  id        String   @id
+  email     String?
+  createdAt DateTime @default(now())
+
+  subjects      Subject[]
+  settings      UserSettings?
+  notifications NotificationEvent[]
+}
+
+model UserSettings {
+  userId                 String   @id
+  language               String   @default("auto")
+  notifyResponses        Boolean  @default(true)
+  notifyTasks            Boolean  @default(true)
+  notifyUsage            Boolean  @default(true)
+  enableMemory           Boolean  @default(true)
+  customInstructions     String?
+  referenceRecordHistory Boolean  @default(true)
+  yanimedVoice           Boolean  @default(true)
+  librarySearch          Boolean  @default(true)
+  connectorSearch        Boolean  @default(false)
+  memoryNotes            String?
+  voiceId                String   @default("breeze")
+  voiceLanguage          String   @default("auto")
+  enableDictation        Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model NotificationEvent {
+  id         String    @id @default(uuid())
+  userId     String
+  category   String
+  eventType  String
+  title      String
+  message    String
+  href       String?
+  dedupeKey  String    @unique
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
 model Subject {
   id           String        @id @default(uuid())
   name         String
@@ -124,6 +172,11 @@ model Subject {
   instructions String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+
+  /// Defaults to the legacy bootstrap user for fixtures and scripts only.
+  /// Production code (initial-upload.service) always passes userId explicitly.
+  userId       String        @default("00000000-0000-4000-8000-000000000001")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   documents    Document[]
   chats        Chat[]
@@ -135,7 +188,8 @@ model Subject {
   mockQuestions  MockQuestion[]
   mockAttempts   MockAttempt[]
 
-  @@unique([name])
+  @@unique([userId, name])
+  @@index([userId])
 }
 
 model PdfObject {

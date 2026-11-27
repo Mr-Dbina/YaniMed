@@ -1,0 +1,73 @@
+import "./e2e/test-db.js";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { startE2eApp, type RunningE2eApp } from "./e2e/app.js";
+import { createFakeAi } from "./e2e/fake-ai.js";
+import { createE2eFixture, deleteE2eFixtures, type E2eFixture } from "./e2e/fixture.js";
+
+const savedEnv = new Map<string, string | undefined>();
+let fixture: E2eFixture;
+
+function remember(key: string): void {
+  savedEnv.set(key, process.env[key]);
+}
+
+beforeAll(async () => {
+  for (const key of ["NODE_ENV", "TEST_AUTH_BYPASS", "MOCK_TEST_ENABLED"]) {
+    remember(key);
+  }
+  process.env.NODE_ENV = "test";
+  process.env.TEST_AUTH_BYPASS = "true";
+  process.env.MOCK_TEST_ENABLED = "true";
+  await deleteE2eFixtures();
+  fixture = await createE2eFixture();
+});
+
+afterAll(async () => {
+  await deleteE2eFixtures();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+async function get(app: RunningE2eApp, path: string): Promise<number> {
+  const response = await fetch(`${app.url}${path}`);
+  await response.text();
+  return response.status;
+}
+
+async function postEmpty(app: RunningE2eApp, path: string): Promise<number> {
+  const response = await fetch(`${app.url}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  await response.text();
+  return response.status;
+}
+
+it.each(["true", "false"])(
+  "keeps existing flows and gates Dashboard/Mock Test with MOCK_TEST_ENABLED=%s",
+  async (flag) => {
+    process.env.MOCK_TEST_ENABLED = flag;
+    const app = await startE2eApp(createFakeAi());
+    try {
+      expect(await get(app, "/auth/me")).toBe(200);
+      expect(await get(app, "/subjects")).toBe(200);
+      expect(await get(app, `/subjects/${fixture.subjectId}/documents`)).toBe(200);
+      expect(await get(app, `/documents/${fixture.documentId}/status`)).toBe(200);
+      expect(await postEmpty(app, "/chat/answer")).toBe(400);
+
+      if (flag === "true") {
+        expect(await get(app, "/dashboard")).toBe(200);
+        expect(await get(app, "/mock-test/health")).toBe(200);
+      } else {
+        expect(await get(app, "/dashboard")).toBe(404);
+        expect(await get(app, "/mock-test/health")).toBe(404);
+      }
+    } finally {
+      await app.close();
+    }
+  },
+  180_000,
+);

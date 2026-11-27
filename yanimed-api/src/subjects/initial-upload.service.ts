@@ -8,6 +8,7 @@ import { Optional } from '@nestjs/common';
 import { DocumentProcessingService } from '../document-processing/document-processing.service.js';
 import { validateInitialPdf, type PdfUpload } from '../storage/pdf-validation.js';
 import { InitialUploadDto } from './dto/initial-upload.dto.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 export const UPLOAD_LEASE_MS = 5 * 60_000;
 export const UPLOAD_RECONCILE_DELAY_MS = 60_000;
@@ -23,7 +24,7 @@ export class InitialUploadService {
     @Optional() private readonly processing?: DocumentProcessingService,
   ) {}
 
-  async create(dto: InitialUploadDto, file: PdfUpload) {
+  async create(dto: InitialUploadDto, file: PdfUpload, userId: string = resolveDefaultUserId()) {
     const pdf = await validateInitialPdf(file);
     const fileSha256 = createHash('sha256').update(pdf.buffer).digest('hex');
     const requestHash = createHash('sha256').update(JSON.stringify({
@@ -37,7 +38,7 @@ export class InitialUploadService {
         this.assertSameRequest(existing, requestHash);
         attempt = existing;
       } else {
-        const duplicate = await this.pdfObjects.findDuplicate(fileSha256, null);
+        const duplicate = await this.pdfObjects.findDuplicate(fileSha256, null, userId);
         if (duplicate && !dto.duplicateAction) {
           throw new ConflictException({
             code: 'DUPLICATE_PDF', scope: duplicate.scope,
@@ -52,7 +53,7 @@ export class InitialUploadService {
         }
         let desiredFilename = pdf.originalname;
         if (duplicate && dto.duplicateAction === 'keep_existing') desiredFilename = duplicate.existingFilename;
-        attempt = await this.reserve(dto, requestHash, fileSha256, pdf);
+        attempt = await this.reserve(dto, requestHash, fileSha256, pdf, userId);
         if (desiredFilename !== pdf.originalname && attempt.status !== 'UPLOADED' && attempt.filename !== desiredFilename) {
           await this.prisma.uploadAttempt.update({ where: { id: attempt.id }, data: { filename: desiredFilename } });
           attempt = await this.prisma.uploadAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
@@ -70,12 +71,12 @@ export class InitialUploadService {
   }
 
   private async reserve(dto: InitialUploadDto, requestHash: string, fileSha256: string,
-    pdf: { buffer: Buffer; originalname: string; pageCount: number }): Promise<UploadAttempt> {
+    pdf: { buffer: Buffer; originalname: string; pageCount: number }, userId: string = resolveDefaultUserId()): Promise<UploadAttempt> {
     const id = randomUUID();
     try {
       // No R2 call inside this transaction. A failed reservation rolls back the Subject too.
       return await this.prisma.$transaction(async tx => {
-        const subject = await tx.subject.create({ data: { name: dto.name } });
+        const subject = await tx.subject.create({ data: { name: dto.name, userId } });
         return tx.uploadAttempt.create({ data: {
           id, idempotencyKey: dto.idempotencyKey, requestHash,
           subjectId: subject.id, objectKey: `${subject.id}/initial/${id}.pdf`,
@@ -96,11 +97,14 @@ export class InitialUploadService {
     }
   }
 
-  async status(key: string) {
+  async status(key: string, userId: string = resolveDefaultUserId()) {
     let attempt: UploadAttempt | null;
     try { attempt = await this.prisma.uploadAttempt.findUnique({ where: { idempotencyKey: key } }); }
     catch { throw new ServiceUnavailableException('Upload status unavailable.'); }
     if (!attempt) throw new NotFoundException('Upload attempt not found.');
+    // Verify the attempt belongs to the user (via subject)
+    const subject = await this.prisma.subject.findUnique({ where: { id: attempt.subjectId }, select: { userId: true } });
+    if (!subject || subject.userId !== userId) throw new NotFoundException('Upload attempt not found.');
     return this.response(attempt);
   }
 

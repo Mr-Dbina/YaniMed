@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   experimental: {
     agentUpgrade: "security",
+    optimizePackageImports: ["lucide-react"],
   },
   cacheComponents: true,
   partialPrefetching: true,

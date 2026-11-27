@@ -491,4 +491,129 @@ describe('EmbeddingService', () => {
     expect(order).toEqual(['start-1', 'end-1', 'start-2', 'end-2', 'start-3', 'end-3']);
     expect((service as any).locks.size).toBe(0);
   });
+
+  it('logs first chunk failure with code and message', async () => {
+    const chunks = Array.from({ length: 2 }, (_, index) => ({
+      id: `chunk-${index}`,
+      content: 'text',
+      chunkIndex: index,
+    }));
+    const prisma = makePrisma(chunks);
+    prisma.$queryRaw.mockResolvedValue([{ has_embedding: false, model: null }]);
+    const error = Object.assign(new Error('Gemini embedding request failed (429): rate limited'), {
+      code: 'EMBEDDING_TRANSIENT',
+    });
+    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(error);
+    const service = new EmbeddingService(prisma as never, { requestsPerMinute: 100000, maxAttempts: 1 });
+    const errorSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => {});
+
+    await expect(service.embedDocument('doc-1')).rejects.toThrow('rate limited');
+
+    expect(errorSpy).toHaveBeenCalled();
+    const logCall = errorSpy.mock.calls.find((call: any) =>
+      String(call[0]).includes('embedding.chunk_failed'),
+    );
+    expect(logCall).toBeDefined();
+    expect(String(logCall![0])).toContain('chunkId');
+    expect(String(logCall![0])).toContain('code');
+    expect(String(logCall![0])).toContain('EMBEDDING_TRANSIENT');
+    expect(String(logCall![0])).toContain('rate limited');
+  });
+
+  it('aborts immediately when first batch of 25 chunks all fail', async () => {
+    const chunks = Array.from({ length: 30 }, (_, index) => ({
+      id: `chunk-${index}`,
+      content: 'text',
+      chunkIndex: index,
+    }));
+    const prisma = makePrisma(chunks);
+    prisma.$queryRaw.mockResolvedValue([{ has_embedding: false, model: null }]);
+    const error = Object.assign(new Error('Gemini embedding request failed (429): rate limited'), {
+      code: 'EMBEDDING_TRANSIENT',
+    });
+    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(error);
+    const service = new EmbeddingService(prisma as never, { requestsPerMinute: 100000, maxAttempts: 1 });
+    const errorSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn((service as any).logger, 'log').mockImplementation(() => {});
+
+    await expect(service.embedDocument('doc-1')).rejects.toThrow('rate limited');
+
+    const abortLog = errorSpy.mock.calls.find((call: any) =>
+      String(call[0]).includes('embedding.abort'),
+    );
+    expect(abortLog).toBeDefined();
+    expect(String(abortLog![0])).toContain('first_batch_all_failed');
+    expect(String(abortLog![0])).toContain('batchSize":25');
+
+    const progressLogs = logSpy.mock.calls
+      .filter((call: any) => String(call[0]).includes('embedding.progress'))
+      .map((call: any) => JSON.parse(String(call[0]).replace('embedding.progress ', '')));
+    expect(progressLogs.length).toBe(1);
+    expect(progressLogs[0].done).toBe(25);
+    expect(progressLogs[0].failures).toBe(25);
+
+    expect(global.fetch).toHaveBeenCalledTimes(25);
+  });
+
+  it('does not abort when first batch has some successes', async () => {
+    const chunks = Array.from({ length: 30 }, (_, index) => ({
+      id: `chunk-${index}`,
+      content: 'text',
+      chunkIndex: index,
+    }));
+    const prisma = makePrisma(chunks);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ has_embedding: false, model: null }])
+      .mockResolvedValue([{ has_embedding: true, model: 'gemini-embedding-001' }]);
+    let callCount = 0;
+    (global.fetch as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      callCount++;
+      if (callCount <= 25) {
+        throw Object.assign(new Error('Gemini embedding request failed (429): rate limited'), {
+          code: 'EMBEDDING_TRANSIENT',
+        });
+      }
+      return {
+        ok: true,
+        json: async () => ({ embedding: { values: Array(EMBEDDING_DIMENSIONS).fill(0.1) } }),
+      };
+    });
+    const service = new EmbeddingService(prisma as never, { requestsPerMinute: 100000, maxAttempts: 1 });
+    const errorSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => {});
+
+    await expect(service.embedDocument('doc-1')).rejects.toThrow('rate limited');
+
+    const abortLog = errorSpy.mock.calls.find((call: any) =>
+      String(call[0]).includes('embedding.abort'),
+    );
+    expect(abortLog).toBeUndefined();
+  });
+
+  it('verifyDocumentEmbeddings queries without uuid cast', async () => {
+    const prisma = makePrisma([]);
+    prisma.$queryRaw.mockResolvedValue([
+      { id: 'chunk-1', has_embedding: true, dims: EMBEDDING_DIMENSIONS, model: 'gemini-embedding-001' },
+    ]);
+    const service = new EmbeddingService(prisma as never, { requestsPerMinute: 100000, maxAttempts: 1 });
+
+    await service.verifyDocumentEmbeddings('doc-1');
+
+    const queryCall = (prisma.$queryRaw as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    const querySql = String(queryCall);
+    expect(querySql).not.toContain('::uuid');
+    expect(querySql).toContain('WHERE "documentId" = ');
+  });
+
+  it('hasValidEmbedding queries without uuid cast', async () => {
+    const prisma = makePrisma([{ id: 'chunk-1', content: 'text', chunkIndex: 0 }]);
+    prisma.$queryRaw.mockResolvedValue([{ has_embedding: true, model: 'gemini-embedding-001' }]);
+    const service = new EmbeddingService(prisma as never, { requestsPerMinute: 100000, maxAttempts: 1 });
+
+    await (service as any).hasValidEmbedding('chunk-1');
+
+    const queryCall = (prisma.$queryRaw as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    const querySql = String(queryCall);
+    expect(querySql).not.toContain('::uuid');
+    expect(querySql).toContain('WHERE "id" = ');
+  });
 });

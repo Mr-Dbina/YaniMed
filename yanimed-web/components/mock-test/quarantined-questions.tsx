@@ -184,12 +184,9 @@ export function QuarantinedQuestions() {
   return (
     <section ref={sectionRef} className="quarantined-questions">
       <div className="quarantined-questions__header">
-        <div className="quarantined-questions__heading-row">
-          <h1 className="settings-page-title quarantined-questions__title">Quarantined Questions</h1>
-          <span className="quarantined-questions__count" aria-label={`${questions.length} total`}>
-            {questions.length}
-          </span>
-        </div>
+<div className="quarantined-questions__heading-row">
+        <h1 className="settings-page-title quarantined-questions__title">Quarantined Questions</h1>
+      </div>
         <p className="quarantined-questions__subtitle">
           {questions.length} question{questions.length !== 1 ? "s" : ""} flagged for review
         </p>
@@ -310,9 +307,7 @@ export function QuarantinedQuestions() {
                               >
                                 <div className="quarantined-questions__citation-info">
                                   <strong>{citation.documentTitleSnapshot}</strong>
-                                  <span className="quarantined-questions__page">
-                                    Page {citation.pageNumber}
-                                  </span>
+                                  <span className="quarantined-questions__page">Page {citation.pageNumber}</span>
                                 </div>
                                 <button
                                   type="button"

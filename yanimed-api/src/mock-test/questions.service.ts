@@ -9,6 +9,7 @@ import {
   type QuestionReportReason,
   type QuestionReportStatus,
 } from './exam.dto.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 interface QuestionWithDetails {
   id: string;
@@ -53,24 +54,25 @@ export class QuestionsService {
     questionId: string,
     reason: QuestionReportReason,
     details: string | undefined,
+    userId: string = resolveDefaultUserId(),
   ): Promise<QuestionReportDto> {
     return this.prisma.$transaction(async (tx) => {
       const question = await tx.mockQuestion.findUnique({
         where: { id: questionId },
-        select: { id: true, subjectId: true, status: true },
+        select: { id: true, subjectId: true, status: true, subject: { select: { userId: true } } },
       });
-      if (!question) throw new MockTestError('QUESTION_NOT_FOUND');
+      if (!question || question.subject.userId !== userId) throw new MockTestError('QUESTION_NOT_FOUND');
 
       const attemptQuestion = await tx.attemptQuestion.findFirst({
         where: { questionId },
         orderBy: { attempt: { createdAt: 'desc' } },
-        select: { attemptId: true },
+        select: { attemptId: true, attempt: { select: { subject: { select: { userId: true } } } } },
       });
 
       let attemptId = attemptQuestion?.attemptId;
       if (!attemptId) {
         const latestAttempt = await tx.mockAttempt.findFirst({
-          where: { subjectId: question.subjectId },
+          where: { subjectId: question.subjectId, subject: { userId } },
           orderBy: { createdAt: 'desc' },
           select: { id: true },
         });
@@ -91,19 +93,20 @@ export class QuestionsService {
     position: number,
     reason: QuestionReportReason,
     details: string | undefined,
+    userId: string = resolveDefaultUserId(),
   ): Promise<QuestionReportDto> {
     return this.prisma.$transaction(async (tx) => {
       const attempt = await tx.mockAttempt.findUnique({
         where: { id: attemptId },
-        select: { id: true },
+        select: { id: true, subject: { select: { userId: true } } },
       });
-      if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+      if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
 
       const attemptQuestion = await tx.attemptQuestion.findUnique({
         where: { attemptId_position: { attemptId, position } },
-        select: { questionId: true },
+        select: { questionId: true, question: { select: { subject: { select: { userId: true } } } } },
       });
-      if (!attemptQuestion) throw new MockTestError('QUESTION_NOT_FOUND');
+      if (!attemptQuestion || attemptQuestion.question.subject.userId !== userId) throw new MockTestError('QUESTION_NOT_FOUND');
 
       return this.createReportAndQuarantine(
         tx,
@@ -152,9 +155,9 @@ export class QuestionsService {
   /**
    * Returns all quarantined questions with their citations, choices, and open reports.
    */
-  async getQuarantinedQuestions(): Promise<QuarantinedQuestionDto[]> {
+  async getQuarantinedQuestions(userId: string = resolveDefaultUserId()): Promise<QuarantinedQuestionDto[]> {
     const questions = await this.prisma.mockQuestion.findMany({
-      where: { status: 'QUARANTINED' },
+      where: { status: 'QUARANTINED', subject: { userId } },
       include: {
         choices: { orderBy: { position: 'asc' } },
         citations: {
@@ -195,13 +198,14 @@ export class QuestionsService {
   async resolveReport(
     questionId: string,
     body: ResolveReportBody,
+    userId: string = resolveDefaultUserId(),
   ): Promise<{ questionId: string; status: 'ACTIVE' | 'RETIRED' }> {
     return this.prisma.$transaction(async (tx) => {
       const question = await tx.mockQuestion.findUnique({
         where: { id: questionId },
-        select: { id: true, status: true },
+        select: { id: true, status: true, subject: { select: { userId: true } } },
       });
-      if (!question) throw new MockTestError('QUESTION_NOT_FOUND');
+      if (!question || question.subject.userId !== userId) throw new MockTestError('QUESTION_NOT_FOUND');
       if (question.status !== 'QUARANTINED') {
         throw new MockTestError('QUESTION_NOT_FOUND', {
           details: { notQuarantined: 1 },

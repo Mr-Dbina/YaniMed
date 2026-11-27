@@ -98,6 +98,8 @@ const DATA_TAG =
 /** Matches role-like tags and role-prefixed lines inside untrusted text. */
 const ROLE_TAG = /<\s*\/?\s*(SYSTEM|USER|ASSISTANT|DEVELOPER)\b[^>]*>/gi;
 const ROLE_LINE = /^(\s*)(SYSTEM|USER|ASSISTANT|DEVELOPER)\s*:/gim;
+const HTML_TAG = /<\s*\/?\s*[A-Za-z][^>]*>/g;
+const JS_SCHEME = /javascript:/gi;
 
 function neutralize(text: string): string {
   return text
@@ -106,7 +108,9 @@ function neutralize(text: string): string {
     .replace(
       ROLE_LINE,
       (_match, space: string, role: string) => `${space}[${role.toUpperCase()}]`,
-    );
+    )
+    .replace(HTML_TAG, () => '[TAG]')
+    .replace(JS_SCHEME, '[SCHEME]');
 }
 
 function attribute(value: string): string {

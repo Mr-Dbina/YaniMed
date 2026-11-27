@@ -163,7 +163,7 @@ export function GenerationProgress({
             </div>
           </div>
 
-          <div className="flex min-w-[13rem] flex-1 flex-col gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
             <p className="text-lg font-semibold" aria-live="polite">
               {acceptedCount} of {requestedCount} questions ready
             </p>

@@ -113,6 +113,28 @@ describe('bank source', () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
+  it('does not re-embed persisted bank vectors on the next job claim', async () => {
+    const row = questionRow('q1');
+    const prisma = makePrisma([row]);
+    const firstEmbed = countingEmbed();
+    await createBankSource(sourceFor(prisma, firstEmbed)).loadRefs();
+    expect(firstEmbed).toHaveBeenCalledTimes(1);
+
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([
+      {
+        ...row,
+        embeddingText: VECTOR_TEXT,
+        embeddingModel: EMBEDDING_MODEL,
+      },
+    ]);
+    const secondEmbed = countingEmbed();
+    const refs = await createBankSource(sourceFor(prisma, secondEmbed)).loadRefs();
+
+    expect(refs[0].embedding).toEqual(VECTOR);
+    expect(secondEmbed).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
   it('memoizes the whole load so two calls embed once', async () => {
     const prisma = makePrisma([questionRow('q1'), questionRow('q2')]);
     const embed = countingEmbed();

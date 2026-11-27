@@ -245,7 +245,7 @@ describe('parseVerifierResponse', () => {
     expect(response.ambiguous).toBe(false);
   });
 
-  it('rejects a fifth verdict entry that is a real verdict, not trailing flags', () => {
+  it('ignores a fifth real verdict when four valid 0..3 verdicts exist', () => {
     const body = JSON.parse(validResponse()) as {
       verdicts: Array<Record<string, unknown>>;
     };
@@ -255,7 +255,28 @@ describe('parseVerifierResponse', () => {
       quote: '',
     });
 
-    expect(bucketOf(JSON.stringify(body))).toBe('COUNT');
+    const response = parseVerifierResponse(JSON.stringify(body));
+
+    expect(response.verdicts.map((entry) => entry.index)).toEqual([
+      0, 1, 2, 3,
+    ]);
+  });
+
+  it('ignores a duplicate fifth verdict but rejects a partial set', () => {
+    const body = JSON.parse(validResponse()) as {
+      verdicts: Array<Record<string, unknown>>;
+    };
+    body.verdicts.push({ ...body.verdicts[3] });
+    expect(parseVerifierResponse(JSON.stringify(body)).verdicts).toHaveLength(
+      4,
+    );
+
+    body.verdicts = body.verdicts.slice(0, 3).concat({
+      index: 4,
+      verdict: 'NOT_ADDRESSED',
+      quote: '',
+    });
+    expect(() => parseVerifierResponse(JSON.stringify(body))).toThrow();
   });
 
   it('tolerates a fenced JSON response', () => {

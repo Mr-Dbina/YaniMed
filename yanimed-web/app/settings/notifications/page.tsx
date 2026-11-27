@@ -1,54 +1,56 @@
-﻿import { SettingRow } from "@/components/settings/setting-row";
+﻿"use client";
 
-function ChannelPill({ value }: { value: string }) {
-  // TODO: make this a real multi-select once delivery channels are defined.
-  return (
-    <span className="setting-pill setting-pill--select">
-      {value}
-      <svg
-        viewBox="0 0 24 24"
-        width="15"
-        height="15"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </span>
-  );
-}
+import { SettingRow } from "@/components/settings/setting-row";
+import { Toggle } from "@/components/settings/toggle";
+import { useI18n } from "@/lib/i18n";
+import { useSettings } from "@/lib/settings-context";
+
+type NotificationKey = "notifyResponses" | "notifyTasks" | "notifyUsage";
 
 export default function NotificationsSettingsPage() {
+  const { settings, update } = useSettings();
+  const { t } = useI18n();
+
+  const rows: Array<{
+    key: NotificationKey;
+    label: string;
+    description: string;
+  }> = [
+    {
+      key: "notifyResponses",
+      label: t("Responses"),
+      description: t("Get notified when YaniMed finishes a request that takes time, such as research or AI-generated explanations."),
+    },
+    {
+      key: "notifyTasks",
+      label: t("Tasks"),
+      description: t("Get notified when tasks you've created have important status updates, such as when they start, finish, or fail."),
+    },
+    {
+      key: "notifyUsage",
+      label: t("Usage"),
+      description: t("Get notified when your YaniMed usage limit is reached or resets."),
+    },
+  ];
+
   return (
     <>
-      <h1 className="settings-page-title">Notifications</h1>
+      <h1 className="settings-page-title">{t("Notifications")}</h1>
 
       <div className="setting-card">
-        <SettingRow
-          label="Responses"
-          description="Get notified when YaniMed responds to requests that take time, like research or image generation."
-        >
-          <ChannelPill value="Push" />
-        </SettingRow>
-
-        <SettingRow
-          label="Tasks"
-          description="Get notified when tasks you've created have updates."
-          linkLine={{ label: "Manage tasks" }}
-        >
-          <ChannelPill value="Push" />
-        </SettingRow>
-
-        <SettingRow
-          label="Usage"
-          description="We'll notify you when limits reset for features like image creation."
-        >
-          <ChannelPill value="Push" />
-        </SettingRow>
+        {rows.map((row) => {
+          const checked = settings[row.key] === true;
+          return (
+            <SettingRow key={row.key} label={row.label} description={row.description}>
+              <Toggle
+                label={row.label}
+                variant="pink"
+                checked={checked}
+                onChange={(next) => { void update({ [row.key]: next }); }}
+              />
+            </SettingRow>
+          );
+        })}
       </div>
     </>
   );

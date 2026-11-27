@@ -71,3 +71,19 @@ export async function deleteChatThread(subjectId: string): Promise<void> {
     };
   });
 }
+
+export async function loadAllChatThreads(): Promise<ChatThread[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("threads", "readonly");
+    const request = tx.objectStore("threads").getAll();
+    tx.oncomplete = () => {
+      db.close();
+      resolve((request.result as ChatThread[]) ?? []);
+    };
+    tx.onabort = tx.onerror = () => {
+      db.close();
+      reject(new Error("Saved chats could not be read."));
+    };
+  });
+}

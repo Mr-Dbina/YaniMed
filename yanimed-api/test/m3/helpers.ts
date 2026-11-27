@@ -97,10 +97,10 @@ afterAll(async () => {
 
 export { prisma };
 
-export async function createSubject() {
+export async function createSubject(userId = '00000000-0000-4000-8000-000000000001') {
   assertTestDb();
   const subject = await prisma.subject.create({
-    data: { name: `ZZ-m3-${randomUUID()}` },
+    data: { name: `ZZ-m3-${randomUUID()}`, userId },
   });
   createdSubjectIds.push(subject.id);
   return subject;

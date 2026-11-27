@@ -11,7 +11,9 @@ import { RetryDocumentNotFoundError, RetryNotAllowedError } from '../document-pr
 import { SubjectsController } from '../subjects/subjects.controller.js';
 import { SubjectsService } from '../subjects/subjects.service.js';
 import { DocumentStatusController } from './document-status.controller.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
 
+const USER_ID = LEGACY_USER_ID;
 const subjectId = '11111111-1111-4111-8111-111111111111';
 const documentId = '22222222-2222-4222-8222-222222222222';
 const otherId = '33333333-3333-4333-8333-333333333333';
@@ -33,12 +35,12 @@ describe('Read-only Subject and processing-status HTTP contracts', () => {
   let db: ReturnType<typeof database>;
   let jobs: { getLatestJob: ReturnType<typeof vi.fn> };
   let processing: { retry: ReturnType<typeof vi.fn> };
-  function database() {
+function database() {
     return {
-      subject: { findMany: vi.fn().mockResolvedValue([subject]), findUnique: vi.fn().mockResolvedValue(subject) },
+      subject: { findMany: vi.fn().mockResolvedValue([{ ...subject, userId: USER_ID }]), findUnique: vi.fn().mockResolvedValue({ ...subject, userId: USER_ID }) },
       document: { findMany: vi.fn().mockImplementation(async ({ where }: { where: { subjectId: string } }) =>
         [document, { ...document, id: otherId, subjectId: otherId }].filter(d => d.subjectId === where.subjectId)),
-      findUnique: vi.fn().mockResolvedValue(document) },
+        findUnique: vi.fn().mockResolvedValue(document) },
     };
   }
   beforeEach(async () => {
@@ -58,6 +60,10 @@ describe('Read-only Subject and processing-status HTTP contracts', () => {
       ],
     }).compile();
     app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
     await app.init();
   });
   afterEach(async () => { await app?.close(); vi.unstubAllEnvs(); });
@@ -75,7 +81,7 @@ describe('Read-only Subject and processing-status HTTP contracts', () => {
   });
   it('returns the selected Subject', async () => {
     expect((await get(`/subjects/${subjectId}`).expect(200)).body.id).toBe(subjectId);
-    expect(db.subject.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: subjectId } }));
+    expect(db.subject.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: subjectId, userId: USER_ID } }));
   });
   it.each([`/subjects/${subjectId}`, `/subjects/${subjectId}/documents`])('404 for unknown Subject: %s', async path => {
     db.subject.findUnique.mockResolvedValue(null);

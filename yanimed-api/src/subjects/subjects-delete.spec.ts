@@ -8,6 +8,9 @@ import { SubjectsController } from './subjects.controller.js';
 import { SubjectsService } from './subjects.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
+
+const USER_ID = LEGACY_USER_ID;
 
 describe('Subject Deletion API & Service', () => {
   let app: INestApplication;
@@ -52,6 +55,10 @@ describe('Subject Deletion API & Service', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
     await app.init();
   });
 
@@ -68,7 +75,7 @@ describe('Subject Deletion API & Service', () => {
 
   it('successfully deletes an active subject', async () => {
     const subjectId = randomUUID();
-    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE' });
+    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE', userId: USER_ID });
 
     const res = await request(app.getHttpServer())
       .delete(`/subjects/${subjectId}`);
@@ -83,7 +90,7 @@ describe('Subject Deletion API & Service', () => {
 
   it('resumes deletion when subject is already DELETING', async () => {
     const subjectId = randomUUID();
-    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'DELETING' });
+    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'DELETING', userId: USER_ID });
 
     const res = await request(app.getHttpServer())
       .delete(`/subjects/${subjectId}`);
@@ -95,7 +102,7 @@ describe('Subject Deletion API & Service', () => {
 
   it('returns 503 STORAGE_ERROR and keeps subject DELETING when R2 deletion fails', async () => {
     const subjectId = randomUUID();
-    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE' });
+    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE', userId: USER_ID });
     prismaMock.document.findMany.mockResolvedValue([
       { id: 'doc-1', fileUrl: 'pdfs/test.pdf', pdfObjectId: 'po-1' },
     ]);
@@ -110,7 +117,7 @@ describe('Subject Deletion API & Service', () => {
 
   it('skips R2 deletion when key is shared by another subject Document or PdfObject', async () => {
     const subjectId = randomUUID();
-    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE' });
+    prismaMock.subject.findUnique.mockResolvedValue({ id: subjectId, status: 'ACTIVE', userId: USER_ID });
     prismaMock.uploadAttempt.findMany.mockResolvedValue([
       { id: 'att-1', objectKey: 'pdfs/shared.pdf' },
     ]);

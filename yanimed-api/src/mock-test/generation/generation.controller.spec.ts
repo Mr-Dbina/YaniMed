@@ -21,7 +21,9 @@ import { GenerationError } from './generation.errors.js';
 import { GenerationService } from './generation.service.js';
 import { MockTestErrorFilter } from '../mock-test-error.filter.js';
 import { MockTestGuard } from '../mock-test.guard.js';
+import { LEGACY_USER_ID } from '../../auth/legacy-user.js';
 
+const USER_ID = LEGACY_USER_ID;
 const SUBJECT_ID = '11111111-1111-4111-8111-111111111111';
 const JOB_ID = '22222222-2222-4222-8222-222222222222';
 const BROKEN_UUID = 'not-a-uuid';
@@ -87,7 +89,7 @@ const ROUTES: RouteCase[] = [
     body: { idempotencyKey: KEY },
     service: 'createJob',
     response: CREATED,
-    args: [SUBJECT_ID, KEY],
+    args: [SUBJECT_ID, KEY, USER_ID],
     status: 201,
   },
   {
@@ -96,7 +98,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/subjects/${SUBJECT_ID}/generation-jobs/active`,
     service: 'getActiveJob',
     response: ACTIVE,
-    args: [SUBJECT_ID],
+    args: [SUBJECT_ID, USER_ID],
     status: 200,
   },
   {
@@ -105,7 +107,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/generation-jobs/${JOB_ID}`,
     service: 'getProgress',
     response: PROGRESS,
-    args: [JOB_ID],
+    args: [JOB_ID, USER_ID],
     status: 200,
   },
   {
@@ -114,7 +116,7 @@ const ROUTES: RouteCase[] = [
     url: `/mock-test/generation-jobs/${JOB_ID}/cancel`,
     service: 'cancelJob',
     response: { jobId: JOB_ID, state: 'CANCELLING' },
-    args: [JOB_ID],
+    args: [JOB_ID, USER_ID],
     status: 200,
   },
 ];
@@ -161,6 +163,10 @@ beforeAll(async () => {
   }).compile();
 
   app = moduleRef.createNestApplication();
+  app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+    req.user = { id: USER_ID };
+    next();
+  });
   await app.init();
 });
 
@@ -225,7 +231,7 @@ describe('GenerationController pass-through', () => {
       .expect(201);
 
     expect(res.body).toEqual(plain(CREATED));
-    expect(generation.createJob).toHaveBeenCalledWith(SUBJECT_ID, undefined);
+    expect(generation.createJob).toHaveBeenCalledWith(SUBJECT_ID, undefined, USER_ID);
   });
 
   it.each(ROUTES)('$name rejects a malformed path id', async (route) => {

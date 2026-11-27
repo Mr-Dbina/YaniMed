@@ -31,7 +31,7 @@ function uniqueError(target: string | string[]) {
 
 function prismaMock() {
   return {
-    subject: { findUnique: vi.fn().mockResolvedValue({ id: 'subject-1', status: 'ACTIVE' }) },
+    subject: { findUnique: vi.fn().mockResolvedValue({ id: 'subject-1', status: 'ACTIVE', userId: 'user-1' }) },
     document: {
       findUnique: vi.fn(),
       create: vi.fn().mockImplementation(async ({ data }: any) => ({ id: 'doc-new', ...data })),
@@ -110,7 +110,7 @@ describe('document upload contract', () => {
     prisma.subject.findUnique.mockResolvedValue(null);
     const pdfObjects = pdfObjectsMock(null);
     const controller = await makeController(prisma, pdfObjects);
-    await expect(controller.upload('missing', undefined, undefined as never, response() as never)).rejects.toThrow('Subject does not exist.');
+    await expect(controller.upload({ id: 'user-1' }, 'missing', undefined, undefined as never, response() as never)).rejects.toThrow('Subject does not exist.');
     expect(pdfObjects.ensureFromBuffer).not.toHaveBeenCalled();
     expect(prisma.document.create).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('document upload contract', () => {
     const pdfObjects = pdfObjectsMock(null);
     const controller = await makeController(prisma, pdfObjects);
     const invalid = { originalname: 'bad.pdf', mimetype: 'application/pdf', size: Buffer.from('not pdf').length, buffer: Buffer.from('not pdf') };
-    await expect(controller.upload('subject-1', undefined, invalid as never, response() as never)).rejects.toThrow('File signature does not match a PDF.');
+    await expect(controller.upload({ id: 'user-1' }, 'subject-1', undefined, invalid as never, response() as never)).rejects.toThrow('File signature does not match a PDF.');
     expect(pdfObjects.ensureFromBuffer).not.toHaveBeenCalled();
     expect(prisma.document.create).not.toHaveBeenCalled();
   });
@@ -136,8 +136,8 @@ describe('document upload contract', () => {
     });
     const pdfObjects = pdfObjectsMock(null);
     const controller = await makeController(prisma, pdfObjects);
-    const result = await controller.upload('subject-1', undefined, file() as never, response() as never);
-    expect(pdfObjects.findDuplicate).toHaveBeenCalledWith(expect.any(String), 'subject-1');
+    const result = await controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never);
+    expect(pdfObjects.findDuplicate).toHaveBeenCalledWith(expect.any(String), 'subject-1', 'user-1');
     expect(pdfObjects.ensureFromBuffer).toHaveBeenCalledTimes(1);
     expect(prisma.document.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -154,7 +154,7 @@ describe('document upload contract', () => {
     const pdfObjects = pdfObjectsMock(null);
     pdfObjects.ensureFromBuffer.mockResolvedValue(undefined);
     const controller = await makeController(prisma, pdfObjects);
-    await expect(controller.upload('subject-1', undefined, file() as never, response() as never)).rejects.toThrow();
+    await expect(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never)).rejects.toThrow();
     expect(prisma.document.create).not.toHaveBeenCalled();
     expect(prisma.document.update).not.toHaveBeenCalled();
   });
@@ -171,7 +171,7 @@ describe('document upload contract', () => {
       const prisma = prismaMock();
       const pdfObjects = pdfObjectsMock(sameSubjectDuplicate);
       const controller = await makeController(prisma, pdfObjects);
-      const error = await rejection(controller.upload('subject-1', undefined, file() as never, response() as never));
+      const error = await rejection(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never));
       expect(error).toBeInstanceOf(ConflictException);
       expect(error.getResponse()).toEqual({
         code: 'DUPLICATE_PDF',
@@ -189,7 +189,7 @@ describe('document upload contract', () => {
       const prisma = prismaMock();
       const pdfObjects = pdfObjectsMock(otherSubjectDuplicate);
       const controller = await makeController(prisma, pdfObjects);
-      const error = await rejection(controller.upload('subject-1', undefined, file() as never, response() as never));
+      const error = await rejection(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never));
       expect(error).toBeInstanceOf(ConflictException);
       expect(error.getResponse()).toEqual({
         code: 'DUPLICATE_PDF',
@@ -216,6 +216,10 @@ describe('document upload contract', () => {
         ],
       }).compile();
       const app = module.createNestApplication();
+      app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+        req.user = { id: 'user-1' };
+        next();
+      });
       await app.init();
       try {
         const result = await request(app.getHttpServer())
@@ -246,7 +250,7 @@ describe('document upload contract', () => {
         const prisma = prismaMock();
         const pdfObjects = pdfObjectsMock(sameSubjectDuplicate);
         const controller = await makeController(prisma, pdfObjects);
-        const error = await rejection(controller.upload('subject-1', action, file() as never, response() as never));
+        const error = await rejection(controller.upload({ id: 'user-1' }, 'subject-1', action, file() as never, response() as never));
         expect(error).toBeInstanceOf(BadRequestException);
         expect(error.message).toBe('duplicateAction is not valid for this upload.');
         expect(pdfObjects.ensureFromBuffer).not.toHaveBeenCalled();
@@ -265,7 +269,7 @@ describe('document upload contract', () => {
       });
       const pdfObjects = pdfObjectsMock(otherSubjectDuplicate);
       const controller = await makeController(prisma, pdfObjects);
-      const result = await controller.upload('subject-1', 'keep_existing', file() as never, response() as never);
+      const result = await controller.upload({ id: 'user-1' }, 'subject-1', 'keep_existing', file() as never, response() as never);
       expect(result).toEqual({
         documentId: 'doc-new',
         filename: 'existing.pdf',
@@ -283,7 +287,7 @@ describe('document upload contract', () => {
       prisma.document.findFirst.mockResolvedValue({ id: 'doc-existing', subjectId: 'subject-1', title: 'existing.pdf' });
       const pdfObjects = pdfObjectsMock(null);
       const controller = await makeController(prisma, pdfObjects);
-      const error = await rejection(controller.upload('subject-1', undefined, file() as never, response() as never));
+      const error = await rejection(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never));
       expect(error).toBeInstanceOf(ConflictException);
       expect(error.getResponse()).toEqual({
         code: 'DUPLICATE_PDF',
@@ -301,7 +305,7 @@ describe('document upload contract', () => {
       prisma.document.create.mockRejectedValue(unrelated);
       const pdfObjects = pdfObjectsMock(null);
       const controller = await makeController(prisma, pdfObjects);
-      const error = await rejection(controller.upload('subject-1', undefined, file() as never, response() as never));
+      const error = await rejection(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never));
       expect(error).toBe(unrelated);
       expect(prisma.document.findFirst).not.toHaveBeenCalled();
     });
@@ -312,7 +316,7 @@ describe('document upload contract', () => {
     prisma.subject.findUnique.mockResolvedValue({ id: 'subject-1', status: 'DELETING' });
     const pdfObjects = pdfObjectsMock(null);
     const controller = await makeController(prisma, pdfObjects);
-    await expect(controller.upload('subject-1', undefined, file() as never, response() as never)).rejects.toMatchObject({ status: 400 });
+    await expect(controller.upload({ id: 'user-1' }, 'subject-1', undefined, file() as never, response() as never)).rejects.toMatchObject({ status: 400 });
     expect(pdfObjects.ensureFromBuffer).not.toHaveBeenCalled();
   });
 
@@ -333,6 +337,10 @@ describe('document upload contract', () => {
         ],
       }).compile();
       const app = module.createNestApplication();
+      app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+        req.user = { id: 'user-1' };
+        next();
+      });
       await app.init();
       try {
         const post = () => request(app.getHttpServer()).post('/documents/upload').set('Host', 'localhost:3000');
@@ -353,7 +361,7 @@ describe('document file download', () => {
     const prisma = prismaMock();
     prisma.document.findUnique.mockResolvedValue({
       fileUrl: 'pdfs/test.pdf',
-      subject: { status: 'ACTIVE' },
+      subject: { status: 'ACTIVE', userId: 'user-1' },
     });
     const pdfObjects = pdfObjectsMock(null);
     const storage = storageMock();
@@ -366,6 +374,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       const res = await request(app.getHttpServer())
@@ -396,6 +408,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer())
@@ -425,6 +441,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer())
@@ -456,6 +476,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer())
@@ -490,6 +514,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer())
@@ -507,7 +535,7 @@ describe('document file download', () => {
     const prisma = prismaMock();
     prisma.document.findUnique.mockResolvedValue({
       fileUrl: 'pdfs/test.pdf',
-      subject: { status: 'ACTIVE' },
+      subject: { status: 'ACTIVE', userId: 'user-1' },
     });
     const pdfObjects = pdfObjectsMock(null);
     const storage = storageMock();
@@ -521,6 +549,10 @@ describe('document file download', () => {
       ],
     }).compile();
     const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: 'user-1' };
+      next();
+    });
     await app.init();
     try {
       await request(app.getHttpServer())

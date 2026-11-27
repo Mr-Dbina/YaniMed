@@ -161,11 +161,16 @@ describe('Mock Test health route', () => {
 
   it('returns the health payload when the flag is "true"', async () => {
     const res = await get().expect(200);
-    expect(res.body).toEqual({
-      ok: true,
-      module: 'mock-test',
-      questionsPerTest: 25,
-    });
+    expect(res.body).toMatchObject({ ok: true, module: 'mock-test' });
+    for (const path of [
+      'stalledJobs.generation',
+      'stalledJobs.documentProcessing',
+      'validation.rejectionRate',
+      'ai.callsPerAcceptedQuestion',
+      'processingLag.oldestGenerationMinutes',
+    ]) {
+      expect(res.body).toHaveProperty(path);
+    }
   });
 
   it('returns 404 in production even with the flag true', async () => {

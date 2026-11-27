@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common'
 import { Prisma, type PdfObject } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 export interface DuplicatePdfInfo {
   scope: 'same_subject' | 'other_subject';
@@ -20,16 +21,21 @@ export class PdfObjectService {
     private readonly storage: StorageService,
   ) {}
 
-  async findDuplicate(sha256: string, subjectId: string | null): Promise<DuplicatePdfInfo | null> {
+  async findDuplicate(sha256: string, subjectId: string | null, userId: string = resolveDefaultUserId()): Promise<DuplicatePdfInfo | null> {
     const pdfObject = await this.prisma.pdfObject.findUnique({
       where: { sha256 },
       include: { documents: { include: { subject: true }, orderBy: { createdAt: 'asc' } } },
     });
     if (!pdfObject || pdfObject.documents.length === 0) return null;
+    
+    // Filter documents by userId (via subject.userId) so one user never sees another user's data
+    const userDocuments = pdfObject.documents.filter(document => document.subject.userId === userId);
+    if (userDocuments.length === 0) return null;
+    
     const sameSubjectDocuments = subjectId
-      ? pdfObject.documents.filter(document => document.subjectId === subjectId)
+      ? userDocuments.filter(document => document.subjectId === subjectId)
       : [];
-    const existing = sameSubjectDocuments[0] ?? pdfObject.documents[0];
+    const existing = sameSubjectDocuments[0] ?? userDocuments[0];
     const scope = sameSubjectDocuments.length > 0 ? 'same_subject' : 'other_subject';
     return {
       scope,

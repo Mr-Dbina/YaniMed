@@ -23,6 +23,45 @@ export const GENERATION_AI_OPTIONS = 'GENERATION_AI_OPTIONS';
 const MAX_ATTEMPTS = AI_CALL_RETRIES + 1;
 const MAX_JITTER_MS = 250;
 const MAX_RETRY_AFTER_MS = 120_000;
+const MAX_UPSTREAM_ERROR_CHARS = 200;
+
+/** Provider errors can echo prompts or credentials: keep only a short, clean line. */
+function sanitizeUpstreamError(value: unknown): string | undefined {
+  const raw =
+    value instanceof Error
+      ? value.message
+      : typeof value === 'string'
+        ? value
+        : undefined;
+  if (raw === undefined || raw.trim() === '') return undefined;
+  return raw
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, ' ')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/(api[-_]?key|token)\s*[=:]\s*\S+/gi, '$1=[redacted]')
+    .slice(0, MAX_UPSTREAM_ERROR_CHARS);
+}
+
+async function upstreamErrorMessage(
+  response: AiHttpResponse,
+): Promise<string | undefined> {
+  try {
+    const body = await response.text();
+    if (body.trim() === '') return undefined;
+    try {
+      const parsed = JSON.parse(body) as {
+        error?: { message?: unknown };
+        message?: unknown;
+      };
+      const message = parsed?.error?.message ?? parsed?.message;
+      if (typeof message === 'string') return sanitizeUpstreamError(message);
+    } catch {
+      // Non-JSON error bodies are still useful as a short, sanitized line.
+    }
+    return sanitizeUpstreamError(body);
+  } catch {
+    return undefined;
+  }
+}
 
 export type GenerationAiPurpose = Extract<
   AiCallPurpose,
@@ -202,8 +241,10 @@ export class GenerationAiService {
       this.logger?.warn('generation.ai.provider_unavailable', {
         stage: 'complete',
         model,
+        provider: model ?? 'none',
         jobId: input.jobId,
         reason: 'MISSING_CONFIG',
+        errorMessage: 'missing gateway URL, API key or model',
         attempt: 0,
       });
       throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -220,6 +261,7 @@ export class GenerationAiService {
       ...(input.jsonMode ? { response_format: { type: 'json_object' } } : {}),
     });
 
+    let lastError: string | undefined;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       if (input.signal?.aborted) throw abortReason(input.signal);
 
@@ -228,8 +270,10 @@ export class GenerationAiService {
         this.logger?.warn('generation.ai.provider_unavailable', {
           stage: 'complete',
           model,
+          provider: model,
           jobId: input.jobId,
           reason: 'CIRCUIT_BREAKER_OPEN',
+          errorMessage: 'circuit breaker open',
           attempt: attempt + 1,
         });
         throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -252,7 +296,7 @@ export class GenerationAiService {
           body,
           signal: timed.signal,
         });
-      } catch {
+      } catch (error) {
         timed.clear();
         const latencyMs = this.now() - startedAt;
         if (input.signal?.aborted) {
@@ -260,6 +304,7 @@ export class GenerationAiService {
           throw abortReason(input.signal);
         }
         const timedOut = timed.timedOut();
+        lastError = sanitizeUpstreamError(error);
         const errorCode = timedOut ? 'TIMEOUT' : 'NETWORK_ERROR';
         await this.log(input.jobId, input.purpose, model, null, null, latencyMs, errorCode, errorCode);
         this.breaker.recordFailure();
@@ -268,8 +313,10 @@ export class GenerationAiService {
           this.logger?.warn('generation.ai.provider_unavailable', {
             stage: 'complete',
             model,
+            provider: model,
             jobId: input.jobId,
             reason: timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+            errorMessage: sanitizeUpstreamError(error),
             attempt: attempt + 1,
           });
           throw new GenerationError(code, {
@@ -285,6 +332,8 @@ export class GenerationAiService {
 
       if (!response.ok) {
         const errorCode = `HTTP_${response.status}`;
+        const errorMessage = await upstreamErrorMessage(response);
+        lastError = errorMessage;
         await this.log(
           input.jobId,
           input.purpose,
@@ -301,9 +350,11 @@ export class GenerationAiService {
           this.logger?.warn('generation.ai.provider_unavailable', {
             stage: 'complete',
             model,
+            provider: model,
             jobId: input.jobId,
             reason: 'HTTP_ERROR',
             statusCode: response.status,
+            errorMessage,
             attempt: attempt + 1,
           });
           throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -328,12 +379,14 @@ export class GenerationAiService {
         };
       };
       let text: unknown;
+      let responseError: string | undefined;
       try {
         payload = (await response.json()) as typeof payload;
         text = payload.choices?.[0]?.message?.content;
-      } catch {
+      } catch (error) {
         payload = {};
         text = undefined;
+        responseError = sanitizeUpstreamError(error);
       }
       if (typeof text !== 'string' || text.trim().length === 0) {
         await this.log(
@@ -350,8 +403,10 @@ export class GenerationAiService {
         this.logger?.warn('generation.ai.provider_unavailable', {
           stage: 'complete',
           model,
+          provider: model,
           jobId: input.jobId,
           reason: 'INVALID_RESPONSE',
+          errorMessage: responseError ?? 'empty or non-string response content',
           attempt: attempt + 1,
         });
         throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -388,8 +443,10 @@ export class GenerationAiService {
     this.logger?.warn('generation.ai.provider_unavailable', {
       stage: 'complete',
       model,
+      provider: model,
       jobId: input.jobId,
       reason: 'MAX_ATTEMPTS_EXHAUSTED',
+      errorMessage: lastError ?? 'all retry attempts exhausted',
       attempt: MAX_ATTEMPTS,
     });
     throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -403,8 +460,10 @@ export class GenerationAiService {
       this.logger?.warn('generation.ai.provider_unavailable', {
         stage: 'embed',
         model: EMBEDDING_MODEL,
+        provider: EMBEDDING_MODEL,
         jobId: input.jobId,
         reason: 'NO_EMBEDDING_SERVICE',
+        errorMessage: 'no embedding service configured',
         attempt: 0,
       });
       throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -417,8 +476,10 @@ export class GenerationAiService {
       this.logger?.warn('generation.ai.provider_unavailable', {
         stage: 'embed',
         model: EMBEDDING_MODEL,
+        provider: EMBEDDING_MODEL,
         jobId: input.jobId,
         reason: 'CIRCUIT_BREAKER_OPEN',
+        errorMessage: 'circuit breaker open',
         attempt: 0,
       });
       throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {
@@ -444,7 +505,7 @@ export class GenerationAiService {
       );
       this.breaker.recordSuccess();
       return vector;
-    } catch {
+    } catch (error) {
       const latencyMs = this.now() - startedAt;
       await this.log(
         input.jobId,
@@ -460,8 +521,10 @@ export class GenerationAiService {
       this.logger?.warn('generation.ai.provider_unavailable', {
         stage: 'embed',
         model: EMBEDDING_MODEL,
+        provider: EMBEDDING_MODEL,
         jobId: input.jobId,
         reason: 'EMBEDDING_FAILED',
+        errorMessage: sanitizeUpstreamError(error),
         attempt: 0,
       });
       throw new GenerationError('GENERATION_PROVIDER_UNAVAILABLE', {

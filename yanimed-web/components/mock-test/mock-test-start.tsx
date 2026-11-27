@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  BarChart3,
   Check,
   ClipboardCheck,
   ClipboardList,
@@ -10,7 +9,6 @@ import {
   FileQuestion,
   FileText,
   GraduationCap,
-  Info,
   Play,
   Search,
   SlidersHorizontal,
@@ -23,6 +21,7 @@ import {
   type SubjectOverview,
 } from "@/lib/mock-test-api";
 import { needsGeneration } from "@/lib/mock-test-generation";
+import { StudyAidNotice } from "./study-aid-notice";
 
 export interface SyncedSubjectOption {
   backendId: string;
@@ -544,30 +543,7 @@ export function MockTestStart({
         </section>
       )}
 
-      <section
-        className="mock-test__recent"
-        aria-labelledby="mock-test-recent-title"
-      >
-        <h2 className="mock-test__section-title" id="mock-test-recent-title">
-          <BarChart3 size={20} aria-hidden="true" />
-          Recent Attempts
-        </h2>
-        <div className="mock-test__recent-empty">
-          <span className="mock-test__recent-icon" aria-hidden="true">
-            <ClipboardCheck size={36} />
-          </span>
-          <p className="mock-test__heading">No completed attempts yet</p>
-          <p className="mock-test__muted">
-            Your completed mock tests will appear here.
-          </p>
-        </div>
-      </section>
-
-      <p className="mock-test__footer-note">
-        <Info size={16} aria-hidden="true" />
-        Study aid only. AI-generated questions are based on your uploaded PDFs
-        and are not medical advice.
-      </p>
+      <StudyAidNotice />
 
       {pendingSubject && (
         <div className="mock-test__modal-overlay" onMouseDown={closeModal}>

@@ -11,6 +11,9 @@ import { UploadReconciler } from './upload-reconciler.service.js';
 import { validateInitialPdf } from '../storage/pdf-validation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { StorageService, StoredPdf } from '../storage/storage.service.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
+
+const USER_ID = LEGACY_USER_ID;
 
 const uniqueError = () => new Prisma.PrismaClientKnownRequestError('private details', {
   code: 'P2002', clientVersion: Prisma.prismaVersion.client,
@@ -25,10 +28,16 @@ function harness() {
   let writes: Promise<unknown> = Promise.resolve();
   const objects = new Map<string, StoredPdf>();
   const db = {
-    subject: { create: vi.fn(async ({ data }: { data: { name: string } }) => {
-      if (subjects.some(s => s.name.toLowerCase() === data.name.toLowerCase())) throw uniqueError();
-      const row = { id: randomUUID(), ...data }; subjects.push(row); return row;
-    }) },
+    subject: { 
+      create: vi.fn(async ({ data }: { data: { name: string } }) => {
+        if (subjects.some(s => s.name.toLowerCase() === data.name.toLowerCase())) throw uniqueError();
+        const row = { id: randomUUID(), ...data }; subjects.push(row); return row;
+      }),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = subjects.find(s => s.id === where.id);
+        return row ? { ...row, userId: USER_ID } : null;
+      }),
+    },
     document: { create: vi.fn(async ({ data }: { data: typeof documents[number] }) => {
       if (documents.some(d => d.id === data.id)) throw uniqueError();
       documents.push(data); return data;
@@ -228,6 +237,8 @@ describe('Initial Subject/PDF workflow', () => {
     file.size = file.buffer.length;
     await expect(h.service.create(dto, file)).rejects.toMatchObject({ status: 400 });
     expect(h.db.$transaction).not.toHaveBeenCalled();
+    expect(h.storage.putReservedPdf).not.toHaveBeenCalled();
+    expect(h.objects.size).toBe(0);
   });
   it('rejects inconsistent/oversized sizes and a missing PDF', async () => {
     await expect(validateInitialPdf({ ...file, size: 256 * 1024 * 1024 + 1 })).rejects.toMatchObject({ status: 400 });
@@ -237,7 +248,12 @@ describe('Initial Subject/PDF workflow', () => {
     vi.stubEnv('NODE_ENV', 'test');
     const module = await Test.createTestingModule({ controllers: [InitialUploadController],
       providers: [{ provide: InitialUploadService, useValue: h.service }] }).compile();
-    const app = module.createNestApplication(); await app.init();
+    const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
+    await app.init();
     try {
       const post = () => request(app.getHttpServer()).post('/subjects/initial-upload').set('Host', 'localhost:3000');
       const created = await post().field('name', ' Pediatrics ').field('idempotencyKey', dto.idempotencyKey)
@@ -329,6 +345,8 @@ describe('Initial Subject/PDF workflow', () => {
     };
     const service = new InitialUploadService(h.db as any, h.storage as any, duplicatePdfObjects as any);
     await expect(service.create({ ...dto, idempotencyKey: 'different-key' }, file)).rejects.toMatchObject({ response: { code: 'DUPLICATE_PDF' } });
+    expect(h.storage.putReservedPdf).not.toHaveBeenCalled();
+    expect(h.objects.size).toBe(0);
   });
 
   it('logs the failed upload stage without leaking the PDF buffer', async () => {
@@ -353,7 +371,12 @@ describe('Initial Subject/PDF workflow', () => {
     const h = harness();
     const module = await Test.createTestingModule({ controllers: [InitialUploadController],
       providers: [{ provide: InitialUploadService, useValue: h.service }] }).compile();
-    const app = module.createNestApplication(); await app.init();
+    const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
+    await app.init();
     try {
       const post = () => request(app.getHttpServer()).post('/subjects/initial-upload').set('Host', 'localhost:3000');
       await post().field('name', 'Parser').field('idempotencyKey', 'parser-key').field('duplicateAction', 'keep_existing')
@@ -366,7 +389,12 @@ describe('Initial Subject/PDF workflow', () => {
     const h = harness();
     const module = await Test.createTestingModule({ controllers: [InitialUploadController],
       providers: [{ provide: InitialUploadService, useValue: h.service }] }).compile();
-    const app = module.createNestApplication(); await app.init();
+    const app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
+    await app.init();
     try {
       const post = () => request(app.getHttpServer()).post('/subjects/initial-upload').set('Host', 'localhost:3000');
       await post().field('name', 'Parser').field('idempotencyKey', 'parser-key-2').field('duplicateAction', 'keep_existing').field('extra', 'no')

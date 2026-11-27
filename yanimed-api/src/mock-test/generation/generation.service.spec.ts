@@ -4,6 +4,7 @@ import { GenerationError } from './generation.errors.js';
 import type { GenerationJobSnapshot } from './generation-job.types.js';
 import { GenerationJobRepository } from './generation-job.repository.js';
 import { GenerationService } from './generation.service.js';
+import { LEGACY_USER_ID } from '../../auth/legacy-user.js';
 
 function snapshot(
   overrides: Partial<GenerationJobSnapshot> = {},
@@ -221,6 +222,7 @@ describe('GenerationService.getActiveJob', () => {
   it('returns null when the subject has no unfinished job', async () => {
     const prisma = makePrisma();
     const repository = makeRepository();
+    prisma.subject.findUnique.mockResolvedValue({ id: 'subject-1' });
     prisma.generationJob.findFirst.mockResolvedValue(null);
 
     await expect(
@@ -247,6 +249,7 @@ describe('GenerationService.getActiveJob', () => {
   it('maps the active job summary', async () => {
     const prisma = makePrisma();
     const repository = makeRepository();
+    prisma.subject.findUnique.mockResolvedValue({ id: 'subject-1' });
     prisma.generationJob.findFirst.mockResolvedValue({
       id: 'job-1',
       state: 'RUNNING',
@@ -284,6 +287,7 @@ describe('GenerationService.getProgress', () => {
       startedAt: new Date('2026-01-01T00:00:01.000Z'),
       heartbeatAt: null,
       finishedAt: null,
+      subject: { userId: LEGACY_USER_ID },
       documents: [{ document: { id: 'doc-1', title: 'ZZ one' } }],
     });
 
@@ -313,6 +317,7 @@ describe('GenerationService.cancelJob', () => {
   it('answers CANCELLING for a cancellable job', async () => {
     const prisma = makePrisma();
     const repository = makeRepository();
+    prisma.generationJob.findUnique.mockResolvedValue({ subject: { userId: LEGACY_USER_ID } });
     repository.requestCancel.mockResolvedValue(
       snapshot({ state: 'CANCELLING' }),
     );
@@ -325,6 +330,7 @@ describe('GenerationService.cancelJob', () => {
   it('refuses a job that is already finished', async () => {
     const prisma = makePrisma();
     const repository = makeRepository();
+    prisma.generationJob.findUnique.mockResolvedValue({ subject: { userId: LEGACY_USER_ID } });
     repository.requestCancel.mockResolvedValue(
       snapshot({ state: 'COMPLETED' }),
     );
@@ -337,6 +343,7 @@ describe('GenerationService.cancelJob', () => {
   it('propagates a missing job from the repository', async () => {
     const prisma = makePrisma();
     const repository = makeRepository();
+    prisma.generationJob.findUnique.mockResolvedValue({ subject: { userId: LEGACY_USER_ID } });
     repository.requestCancel.mockRejectedValue(
       new GenerationError('GENERATION_NOT_FOUND', { jobId: 'job-1' }),
     );

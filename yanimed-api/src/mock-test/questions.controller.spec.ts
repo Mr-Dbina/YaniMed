@@ -7,7 +7,9 @@ import { QuestionsController } from './questions.controller.js';
 import { QuestionsService } from './questions.service.js';
 import { MockTestErrorFilter } from './mock-test-error.filter.js';
 import { MockTestGuard } from './mock-test.guard.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
 
+const USER_ID = LEGACY_USER_ID;
 const ATTEMPT_ID = '22222222-2222-4222-8222-222222222222';
 const QUESTION_ID = '77777777-7777-4777-8777-777777777777';
 const REPORT_ID = '88888888-8888-4888-8888-888888888888';
@@ -34,6 +36,10 @@ describe('QuestionsController', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
     app.useGlobalFilters(new MockTestErrorFilter());
     await app.init();
   });
@@ -69,6 +75,7 @@ describe('QuestionsController', () => {
       3,
       'ANSWER_KEY',
       'Option B is right',
+      USER_ID,
     );
     expect(res.body.questionId).toBe(QUESTION_ID);
     expect(res.body.attemptId).toBe(ATTEMPT_ID);
@@ -97,6 +104,7 @@ describe('QuestionsController', () => {
       1,
       'OTHER',
       undefined,
+      USER_ID,
     );
   });
 

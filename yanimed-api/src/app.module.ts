@@ -1,6 +1,7 @@
 import './config/load-local-env.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -19,14 +20,16 @@ import { RetrievalModule } from './retrieval/retrieval.module.js';
 import { SubjectsModule } from './subjects/subjects.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { SupabaseAuthGuard } from './auth/supabase-auth.guard.js';
+import { SettingsModule } from './settings/settings.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      // Earlier entries win, so machine-local overrides in .env.local take
-      // precedence over the shared .env without editing the tracked file.
       envFilePath: ['.env.local', '.env'],
       load: [validateEnv],
     }),
@@ -45,8 +48,17 @@ import { AnalyticsModule } from './analytics/analytics.module.js';
     RetrievalModule,
     DashboardModule,
     AnalyticsModule,
+    AuthModule,
+    SettingsModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_GUARD,
+      useClass: SupabaseAuthGuard,
+    },
+  ],
 })
 export class AppModule {}

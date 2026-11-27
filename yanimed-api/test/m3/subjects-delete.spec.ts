@@ -103,7 +103,7 @@ describe('DELETE /subjects/:subjectId Integration', () => {
     const deletedKeys: string[] = [];
     const service = new SubjectsService(prisma as any, createStorageMock(deletedKeys));
 
-    const res = await service.delete(subject.id);
+    const res = await service.delete(subject.id, subject.userId);
     expect(res).toEqual({ subjectId: subject.id, deleted: true });
 
     expect(await prisma.subject.findUnique({ where: { id: subject.id } })).toBeNull();
@@ -129,7 +129,7 @@ describe('DELETE /subjects/:subjectId Integration', () => {
     const document = await createDocument(subject.id);
 
     const service = new SubjectsService(prisma as any, createStorageMock());
-    const res = await service.delete(subject.id);
+    const res = await service.delete(subject.id, subject.userId);
 
     expect(res).toEqual({ subjectId: subject.id, deleted: true });
     expect(await prisma.subject.findUnique({ where: { id: subject.id } })).toBeNull();
@@ -145,7 +145,7 @@ describe('DELETE /subjects/:subjectId Integration', () => {
     } as unknown as StorageService;
 
     const service = new SubjectsService(prisma as any, storageMock);
-    const res = await service.delete(subject.id);
+    const res = await service.delete(subject.id, subject.userId);
 
     expect(res).toEqual({ subjectId: subject.id, deleted: true });
     expect(await prisma.subject.findUnique({ where: { id: subject.id } })).toBeNull();
@@ -212,7 +212,7 @@ describe('DELETE /subjects/:subjectId Integration', () => {
     const storageMock = createStorageMock(deletedKeys);
 
     const service = new SubjectsService(prisma as any, storageMock);
-    const res = await service.delete(subjectA.id);
+    const res = await service.delete(subjectA.id, subjectA.userId);
 
     expect(res).toEqual({ subjectId: subjectA.id, deleted: true });
     expect(deletedKeys).not.toContain(sharedKey);

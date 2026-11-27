@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, AlertTriangle } from "lucide-react";
 import type { QuestionReportReason } from "@/lib/mock-test-api";
 
@@ -52,6 +52,17 @@ export function ReportQuestionModal({
   const [selectedReason, setSelectedReason] = useState<QuestionReportReason>("ANSWER_KEY");
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -79,6 +90,7 @@ export function ReportQuestionModal({
         </h2>
         <button
           type="button"
+          ref={closeRef}
           className="report-modal__close"
           onClick={onClose}
           disabled={submitting}

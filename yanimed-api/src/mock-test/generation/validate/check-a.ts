@@ -384,6 +384,7 @@ export function validateDraft(
     ['leadIn', fields.leadIn],
     ['objective', fields.objective],
     ['keyExplanation', fields.keyExplanation],
+    ['citation.quote', fields.citation?.quote ?? null],
   ];
   if (choices !== null) {
     for (const [index, choice] of choices.entries()) {

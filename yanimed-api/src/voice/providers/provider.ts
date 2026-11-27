@@ -8,10 +8,10 @@ export type VoiceProviderName = 'elevenlabs' | 'local';
  */
 export interface TextToSpeechProvider {
   readonly name: VoiceProviderName;
-  synthesize(text: string, voiceId: string): Promise<Buffer>;
+  synthesize(text: string, voiceId: string, language?: string): Promise<Buffer>;
 }
 
 export interface SpeechToTextProvider {
   readonly name: VoiceProviderName;
-  transcribe(file: AudioUpload): Promise<{ text: string }>;
+  transcribe(file: AudioUpload, language?: string): Promise<{ text: string }>;
 }

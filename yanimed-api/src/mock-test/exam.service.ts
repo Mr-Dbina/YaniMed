@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -33,6 +33,7 @@ import {
   TERMINAL_GENERATION_JOB_STATES,
   type GenerationJobState,
 } from './generation/generation-job.types.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 export interface CreateAttemptResponse {
   attemptId: string;
@@ -100,6 +101,26 @@ export interface SubjectOverviewResponse {
   unseenEligibleCount: number;
   questionsPerTest: 25;
   generationJob: GenerationJobOverview | null;
+}
+
+export interface RecentAttemptDto {
+  attemptId: string;
+  subjectId: string;
+  subjectName: string;
+  score: number;
+  total: number;
+  percentage: number;
+  completedAt: Date;
+}
+
+interface RecentAttemptRow {
+  attemptId: string;
+  subjectId: string;
+  subjectName: string;
+  score: number | bigint;
+  total: number | bigint;
+  percentage: number | string | { toString(): string };
+  completedAt: Date | string;
 }
 
 interface LockedAttempt {
@@ -290,6 +311,8 @@ function selectQuestions<T extends { topicId: string }>(questions: T[]): T[] {
 
 @Injectable()
 export class ExamService {
+  private readonly logger = new Logger(ExamService.name);
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   /**
@@ -300,9 +323,10 @@ export class ExamService {
   async createAttempt(
     subjectId: string,
     rng: () => number = createRng(randomInt(0, 2 ** 32)),
+    userId: string = resolveDefaultUserId(),
   ): Promise<CreateAttemptResponse> {
     const subject = await this.prisma.subject.findUnique({
-      where: { id: subjectId },
+      where: { id: subjectId, userId },
       select: { id: true, status: true },
     });
     if (!subject || subject.status === 'DELETING') throw new MockTestError('SUBJECT_NOT_FOUND');
@@ -369,6 +393,10 @@ export class ExamService {
             data: { status: 'READY' },
           });
 
+          this.logger.log('exam.attempt.ready ' + JSON.stringify({
+            attemptId: attempt.id, jobId: attempt.jobId ?? null,
+            questions: selected.length,
+          }));
           return { attemptId: attempt.id, status: 'READY' as const };
         },
         TX_OPTIONS,
@@ -397,9 +425,10 @@ export class ExamService {
    */
   async getSubjectOverview(
     subjectId: string,
+    userId: string = resolveDefaultUserId(),
   ): Promise<SubjectOverviewResponse> {
     const subject = await this.prisma.subject.findUnique({
-      where: { id: subjectId },
+      where: { id: subjectId, userId },
       select: { id: true, status: true },
     });
     if (!subject || subject.status === 'DELETING') throw new MockTestError('SUBJECT_NOT_FOUND');
@@ -415,7 +444,7 @@ export class ExamService {
           where: { subjectId, status: 'ACTIVE' },
           select: { citations: { select: { documentId: true } } },
         }),
-        this.prisma.$queryRaw<{ count: number }[]>(Prisma.sql`
+this.prisma.$queryRaw<{ count: number }[]>(Prisma.sql`
           SELECT COUNT(*)::int AS "count"
             FROM "MockQuestion" q
            WHERE q."subjectId" = ${subjectId}
@@ -425,16 +454,16 @@ export class ExamService {
                 WHERE c."questionId" = q."id"
                   AND c."documentId" IS NOT NULL
              )
-             AND NOT EXISTS (
-               SELECT 1 FROM "AttemptQuestion" aq
-                 JOIN "MockAttempt" a ON a."id" = aq."attemptId"
-                WHERE aq."questionId" = q."id"
-                  AND (
-                    a."sessionVersion" > 1
-                    OR a."status"::text IN (${Prisma.join(STARTED_STATUSES)})
-                  )
-             )
-        `),
+              AND NOT EXISTS (
+                SELECT 1 FROM "AttemptQuestion" aq
+                  JOIN "MockAttempt" a ON a."id" = aq."attemptId"
+                 WHERE aq."questionId" = q."id"
+                   AND (
+                     a."sessionVersion" > 1
+                     OR a."status"::text IN (${Prisma.join(STARTED_STATUSES)})
+                   )
+              )
+         `),
         this.prisma.generationJob.findFirst({
           where: {
             subjectId,
@@ -468,16 +497,61 @@ export class ExamService {
   }
 
   /**
+   * Get recent completed attempts for the signed-in user.
+   * Returns up to 10 attempts, newest first.
+   */
+  async getRecentAttempts(
+    userId: string = resolveDefaultUserId(),
+    limit = 10,
+  ): Promise<RecentAttemptDto[]> {
+    const take =
+      Number.isFinite(limit) && limit > 0 ? Math.min(Math.trunc(limit), 10) : 10;
+    const rows = await this.prisma.$queryRaw<RecentAttemptRow[]>(Prisma.sql`
+      SELECT ar."attemptId" AS "attemptId",
+             a."subjectId" AS "subjectId",
+             s."name" AS "subjectName",
+             ar."score" AS "score",
+             ar."total" AS "total",
+             round(ar."score"::numeric / NULLIF(ar."total", 0) * 1000) / 10 AS "percentage",
+             ar."createdAt" AS "completedAt"
+      FROM "AttemptResult" ar
+      JOIN "MockAttempt" a ON a."id" = ar."attemptId"
+      JOIN "Subject" s ON s."id" = a."subjectId"
+      WHERE a."status" = 'COMPLETED'
+        AND s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
+      ORDER BY ar."createdAt" DESC, ar."attemptId" DESC
+      LIMIT ${take}
+    `);
+    return rows.map((row) => ({
+      attemptId: row.attemptId,
+      subjectId: row.subjectId,
+      subjectName: row.subjectName,
+      score: Number(row.score),
+      total: Number(row.total),
+      percentage: Number(row.percentage),
+      completedAt:
+        row.completedAt instanceof Date
+          ? row.completedAt
+          : new Date(row.completedAt),
+    }));
+  }
+
+  /**
    * READY -> IN_PROGRESS. Reopening IN_PROGRESS or AWAITING_SUBMISSION is a
    * resume: sessionVersion increments so older sessions become stale.
    */
-  async startAttempt(attemptId: string): Promise<StartAttemptResponse> {
+  async startAttempt(
+    attemptId: string,
+    userId: string = resolveDefaultUserId(),
+  ): Promise<StartAttemptResponse> {
     return this.prisma.$transaction(
       async (tx) => {
         const attempt = await tx.mockAttempt.findUnique({
           where: { id: attemptId },
+          include: { subject: { select: { userId: true } } },
         });
-        if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+        if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
 
         const isResume =
           attempt.status === 'IN_PROGRESS' ||
@@ -536,12 +610,13 @@ export class ExamService {
   async getCurrentQuestion(
     attemptId: string,
     sessionVersion: number,
+    userId: string = resolveDefaultUserId(),
   ): Promise<ExamQuestionDto | null> {
     const attempt = await this.prisma.mockAttempt.findUnique({
       where: { id: attemptId },
-      select: { sessionVersion: true, cursorPosition: true },
+      select: { sessionVersion: true, cursorPosition: true, subject: { select: { userId: true } } },
     });
-    if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+    if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
     if (attempt.sessionVersion !== sessionVersion) {
       throw new MockTestError('SESSION_SUPERSEDED');
     }
@@ -564,10 +639,12 @@ export class ExamService {
   async answerQuestion(
     attemptId: string,
     input: AnswerQuestionInput,
+    userId: string = resolveDefaultUserId(),
   ): Promise<QuestionProgressResponse> {
     return this.prisma.$transaction(
       async (tx) => {
         const attempt = await this.lockAttempt(tx, attemptId);
+        if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
         this.assertSession(attempt, input.sessionVersion);
         if (
           attempt.status !== 'IN_PROGRESS' &&
@@ -681,10 +758,12 @@ export class ExamService {
   async skipQuestion(
     attemptId: string,
     input: SkipQuestionInput,
+    userId: string = resolveDefaultUserId(),
   ): Promise<QuestionProgressResponse> {
     return this.prisma.$transaction(
       async (tx) => {
         const attempt = await this.lockAttempt(tx, attemptId);
+        if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
         this.assertSession(attempt, input.sessionVersion);
         if (attempt.status !== 'IN_PROGRESS') {
           throw new MockTestError('NOT_IN_PROGRESS');
@@ -745,12 +824,13 @@ export class ExamService {
   async getReviewNavigator(
     attemptId: string,
     sessionVersion: number,
+    userId: string = resolveDefaultUserId(),
   ): Promise<ReviewNavigatorResponse> {
     const attempt = await this.prisma.mockAttempt.findUnique({
       where: { id: attemptId },
-      select: { status: true, sessionVersion: true },
+      select: { status: true, sessionVersion: true, subject: { select: { userId: true } } },
     });
-    if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+    if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
     if (attempt.sessionVersion !== sessionVersion) {
       throw new MockTestError('SESSION_SUPERSEDED');
     }
@@ -809,12 +889,14 @@ export class ExamService {
     attemptId: string,
     sessionVersion: number,
     idempotencyKey: string,
+    userId: string = resolveDefaultUserId(),
   ): Promise<ResultDto> {
     void idempotencyKey;
 
     return this.prisma.$transaction(
       async (tx) => {
         const attempt = await this.lockAttempt(tx, attemptId);
+        if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
         this.assertSession(attempt, sessionVersion);
 
         if (attempt.status === 'COMPLETED') {
@@ -839,9 +921,9 @@ export class ExamService {
             JOIN "SubjectTopic" t ON t."id" = q."topicId"
             JOIN "MockChoice" c
               ON c."questionId" = q."id" AND c."isCorrect"
-       LEFT JOIN "AttemptAnswer" a ON a."attemptQuestionId" = aq."id"
-           WHERE aq."attemptId" = ${attemptId}
-        ORDER BY aq."position"
+         LEFT JOIN "AttemptAnswer" a ON a."attemptQuestionId" = aq."id"
+            WHERE aq."attemptId" = ${attemptId}
+         ORDER BY aq."position"
         `);
 
         if (items.length !== QUESTIONS_PER_TEST) {
@@ -877,6 +959,9 @@ export class ExamService {
            WHERE "id" = ${attemptId}
         `);
 
+        this.logger.log('exam.attempt.submitted ' + JSON.stringify({
+          attemptId, score: grade.score, total: grade.total,
+        }));
         return toResultDto(attemptId, {
           score: grade.score,
           total: grade.total,
@@ -887,12 +972,12 @@ export class ExamService {
     );
   }
 
-  async getResult(attemptId: string): Promise<ResultDto> {
+  async getResult(attemptId: string, userId: string = resolveDefaultUserId()): Promise<ResultDto> {
     const attempt = await this.prisma.mockAttempt.findUnique({
       where: { id: attemptId },
-      include: { result: true },
+      include: { result: true, subject: { select: { userId: true } } },
     });
-    if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+    if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
     if (attempt.status !== 'COMPLETED' || !attempt.result) {
       throw new MockTestError('NOT_IN_PROGRESS');
     }
@@ -903,12 +988,12 @@ export class ExamService {
    * Full review from the stored snapshot plus live rows. QUARANTINED or
    * RETIRED questions are marked under review; the stored score never changes.
    */
-  async getReview(attemptId: string): Promise<ReviewDto> {
+  async getReview(attemptId: string, userId: string = resolveDefaultUserId()): Promise<ReviewDto> {
     const attempt = await this.prisma.mockAttempt.findUnique({
       where: { id: attemptId },
-      include: { result: true },
+      include: { result: true, subject: { select: { userId: true } } },
     });
-    if (!attempt) throw new MockTestError('ATTEMPT_NOT_FOUND');
+    if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
     if (attempt.status !== 'COMPLETED' || !attempt.result) {
       throw new MockTestError('NOT_IN_PROGRESS');
     }
@@ -993,10 +1078,11 @@ export class ExamService {
   }
 
   /** Any unfinished attempt becomes ABANDONED, freeing the subject slot. */
-  async discardAttempt(attemptId: string): Promise<DiscardAttemptResponse> {
+  async discardAttempt(attemptId: string, userId: string = resolveDefaultUserId()): Promise<DiscardAttemptResponse> {
     return this.prisma.$transaction(
       async (tx) => {
         const attempt = await this.lockAttempt(tx, attemptId);
+        if (!attempt || attempt.subject.userId !== userId) throw new MockTestError('ATTEMPT_NOT_FOUND');
         if (
           !isUnfinished(attempt.status) ||
           !canTransition(attempt.status, 'ABANDONED')
@@ -1018,21 +1104,22 @@ export class ExamService {
   private async lockAttempt(
     tx: Prisma.TransactionClient,
     attemptId: string,
-  ): Promise<LockedAttempt> {
+  ): Promise<LockedAttempt & { subject: { userId: string } }> {
     // FOR UPDATE serializes every state change for this attempt.
-    const rows = await tx.$queryRaw<LockedAttempt[]>(Prisma.sql`
-      SELECT "id", "status", "sessionVersion", "cursorPosition"
-        FROM "MockAttempt"
-       WHERE "id" = ${attemptId}
+    const rows = await tx.$queryRaw<(LockedAttempt & { subject: { userId: string } })[]>(Prisma.sql`
+      SELECT a."id", a."status", a."sessionVersion", a."cursorPosition", s."userId" AS "subject_userId"
+        FROM "MockAttempt" a
+        JOIN "Subject" s ON s."id" = a."subjectId"
+       WHERE a."id" = ${attemptId}
        FOR UPDATE
     `);
     const row = rows[0];
     if (!row) throw new MockTestError('ATTEMPT_NOT_FOUND');
-    return row;
+    return { ...row, subject: { userId: (row as any).subject_userId } };
   }
 
   private assertSession(
-    attempt: LockedAttempt,
+    attempt: LockedAttempt & { subject: { userId: string } },
     sessionVersion: number,
   ): void {
     if (attempt.sessionVersion !== sessionVersion) {
@@ -1044,7 +1131,7 @@ export class ExamService {
    * One statement for all 25 attempt questions plus their four choices and
    * selected choice id. The caller computes next positions in memory.
    */
-  private async readAttemptQuestions(
+private async readAttemptQuestions(
     client: Prisma.TransactionClient | PrismaService,
     attemptId: string,
   ): Promise<AttemptQuestionView[]> {
@@ -1072,9 +1159,9 @@ export class ExamService {
    LEFT JOIN "AttemptAnswer" a ON a."attemptQuestionId" = aq."id"
    LEFT JOIN "MockChoice" c ON c."questionId" = q."id"
        WHERE aq."attemptId" = ${attemptId}
-    GROUP BY aq."id", aq."position", aq."status", aq."choiceOrder",
-             q."id", q."stem", q."leadIn", a."choiceId"
-    ORDER BY aq."position"
+   GROUP BY aq."id", aq."position", aq."status", aq."choiceOrder",
+            q."id", q."stem", q."leadIn", a."choiceId"
+   ORDER BY aq."position"
     `);
 
     return rows.map((row) => ({ ...row, choices: parseChoices(row.choices) }));

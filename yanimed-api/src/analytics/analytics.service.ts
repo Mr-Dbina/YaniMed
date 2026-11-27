@@ -9,6 +9,7 @@ import {
   type AnalyticsRange,
 } from './analytics.dto.js';
 import { rangeDays, accuracyPercent, sortByWeakestTopic } from './analytics.logic.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 interface OverallRow {
   totalAnswered: number;
@@ -43,16 +44,16 @@ interface AvailableTopicRow {
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getSummary(query: AnalyticsQueryDto): Promise<AnalyticsSummaryResponse> {
+  async getSummary(query: AnalyticsQueryDto, userId: string = resolveDefaultUserId()): Promise<AnalyticsSummaryResponse> {
     const range = query.range ?? 'all';
     const days = rangeDays(range);
     const subjectId = query.subjectId ?? null;
     const topicKey = query.topic ?? null;
 
     const [overall, bySubject, byTopic, availableTopics] = await Promise.all([
-      this.loadOverall(days, subjectId, topicKey),
-      this.loadBySubject(days, subjectId, topicKey),
-      this.loadByTopic(days, subjectId, topicKey),
+      this.loadOverall(userId, days, subjectId, topicKey),
+      this.loadBySubject(userId, days, subjectId, topicKey),
+      this.loadByTopic(userId, days, subjectId, topicKey),
       this.loadAvailableTopics(subjectId),
     ]);
 
@@ -97,6 +98,7 @@ export class AnalyticsService {
   }
 
   private buildBaseFilter(
+    userId: string,
     days: number | null,
     subjectId: string | null,
     topicKey: string | null,
@@ -105,6 +107,7 @@ export class AnalyticsService {
     const clauses: Prisma.Sql[] = [
       Prisma.sql`a."status" = 'COMPLETED'`,
       Prisma.sql`s."status" != 'DELETING'`,
+      Prisma.sql`s."userId"::text = ${userId}`,
     ];
 
     if (days !== null) {
@@ -112,7 +115,7 @@ export class AnalyticsService {
     }
 
     if (subjectId) {
-      clauses.push(Prisma.sql`a."subjectId" = ${subjectId}`);
+      clauses.push(Prisma.sql`a."subjectId"::text = ${subjectId}`);
     }
 
     // Only add topicKey filter if the query actually has the SubjectTopic join
@@ -126,12 +129,13 @@ export class AnalyticsService {
   }
 
   private async loadOverall(
+    userId: string,
     days: number | null,
     subjectId: string | null,
     topicKey: string | null,
   ): Promise<OverallRow> {
     if (topicKey) {
-      const filter = this.buildBaseFilter(days, subjectId, topicKey, true);
+      const filter = this.buildBaseFilter(userId, days, subjectId, topicKey, true);
       const rows = await this.prisma.$queryRaw<OverallRow[]>(Prisma.sql`
         SELECT
           COALESCE(SUM(t."total"), 0)::int AS "totalAnswered",
@@ -153,7 +157,7 @@ export class AnalyticsService {
       return rows[0] ?? { totalAnswered: 0, correctCount: 0, completedTestsCount: 0 };
     }
 
-    const filter = this.buildBaseFilter(days, subjectId, null, false);
+    const filter = this.buildBaseFilter(userId, days, subjectId, null, false);
 
     const rows = await this.prisma.$queryRaw<OverallRow[]>(Prisma.sql`
       SELECT
@@ -189,12 +193,13 @@ export class AnalyticsService {
   }
 
   private async loadBySubject(
+    userId: string,
     days: number | null,
     subjectId: string | null,
     topicKey: string | null,
   ): Promise<SubjectMetricRow[]> {
     if (topicKey) {
-      const filter = this.buildBaseFilter(days, subjectId, topicKey, true);
+      const filter = this.buildBaseFilter(userId, days, subjectId, topicKey, true);
       return this.prisma.$queryRaw<SubjectMetricRow[]>(Prisma.sql`
         SELECT
           s."id" AS "subjectId",
@@ -222,7 +227,7 @@ export class AnalyticsService {
       `);
     }
 
-    const filter = this.buildBaseFilter(days, subjectId, null, false);
+    const filter = this.buildBaseFilter(userId, days, subjectId, null, false);
 
     return this.prisma.$queryRaw<SubjectMetricRow[]>(Prisma.sql`
       SELECT
@@ -297,11 +302,12 @@ export class AnalyticsService {
   }
 
   private async loadByTopic(
+    userId: string,
     days: number | null,
     subjectId: string | null,
     topicKey: string | null,
   ): Promise<TopicMetricRow[]> {
-    const filter = this.buildBaseFilter(days, subjectId, topicKey, true);
+    const filter = this.buildBaseFilter(userId, days, subjectId, topicKey, true);
 
     return this.prisma.$queryRaw<TopicMetricRow[]>(Prisma.sql`
       SELECT

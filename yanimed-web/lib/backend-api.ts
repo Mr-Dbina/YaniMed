@@ -1,4 +1,4 @@
-import { API_BASE_URL, ApiError, isRecord } from "@/lib/api";
+import { API_BASE_URL, ApiError, fetchWithAuth, isRecord } from "@/lib/api";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const CHAT_REQUEST_TIMEOUT_MS = 70_000;
@@ -344,7 +344,7 @@ async function requestJson<T>(
   }, timeoutMs);
 
   try {
-    const res = await fetch(`${API_BASE_URL}${path}`, { ...init, signal: controller.signal });
+    const res = await fetchWithAuth(path, { ...init, signal: controller.signal });
     if (!res.ok) {
       let body: unknown;
       try {
@@ -450,7 +450,6 @@ export async function requestSubjectAnswer(
     "The API returned an invalid chat response. Please try again.",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal,
     },
@@ -458,13 +457,29 @@ export async function requestSubjectAnswer(
   );
 }
 
+export interface RetryNotAllowedError extends ApiError {
+  code: 'RETRY_NOT_ALLOWED';
+  reason: 'RETRY_IN_PROGRESS' | 'NOT_FAILED';
+}
+
 export async function retryDocument(documentId: string): Promise<RetryDocumentResult> {
-  return requestJson(
-    `/documents/${encodeURIComponent(documentId)}/retry`,
-    isRetryDocumentResult,
-    "The API returned an invalid retry response. Please try again.",
-    { method: "POST" },
-  );
+  try {
+    return await requestJson(
+      `/documents/${encodeURIComponent(documentId)}/retry`,
+      isRetryDocumentResult,
+      "The API returned an invalid retry response. Please try again.",
+      { method: "POST" },
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409 && err.code === 'RETRY_NOT_ALLOWED') {
+      const reason = (err as RetryNotAllowedError).reason;
+      const message = reason === 'RETRY_IN_PROGRESS'
+        ? 'A retry is already in progress for this document.'
+        : 'This document cannot be retried because it has not failed.';
+      throw new ApiError(message, 409, 'RETRY_NOT_ALLOWED');
+    }
+    throw err;
+  }
 }
 
 export async function createInitialSubject(input: {
@@ -496,7 +511,7 @@ export async function createInitialSubject(input: {
   }, UPLOAD_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/subjects/initial-upload`, {
+    const res = await fetchWithAuth("/subjects/initial-upload", {
       method: "POST",
       body: form,
       signal: controller.signal,
@@ -576,7 +591,7 @@ export async function uploadPdfToSubject(input: {
   }, UPLOAD_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/documents/upload`, {
+    const res = await fetchWithAuth("/documents/upload", {
       method: "POST",
       body: form,
       signal: controller.signal,

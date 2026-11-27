@@ -249,6 +249,9 @@ export class GenerationJobRepository {
     }
 
     const reason = latest.failureReason as GenerationFailureReason | null;
+    // A SOURCE_CHANGED failure means the snapshot no longer matches the
+    // documents, so its accepted questions cannot be trusted. Start fresh.
+    if (reason === 'SOURCE_CHANGED') return null;
     const partial =
       latest.acceptedCount > 0 && latest.acceptedCount < latest.requestedCount;
     if (!partial) {

@@ -6,7 +6,7 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectCommand, GetObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectCommand, GetObjectCommand, CopyObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { r2Env, requireEnv } from '../config/env.validation.js';
@@ -222,6 +222,28 @@ export class StorageService implements OnModuleInit {
       CacheControl: 'private, no-store',
       MetadataDirective: 'REPLACE',
     }), { abortSignal: AbortSignal.timeout(R2_UPLOAD_TIMEOUT_MS) });
+  }
+
+  /** Lists every object key with its size and last-modified time, following continuation tokens. */
+  async listObjects(): Promise<Array<{ key: string; size: number; lastModified: Date }>> {
+    const { client, bucket } = this.configured();
+    const listed: Array<{ key: string; size: number; lastModified: Date }> = [];
+    let continuationToken: string | undefined;
+    do {
+      const result = await client.send(new ListObjectsV2Command({
+        Bucket: bucket, ContinuationToken: continuationToken,
+      }), { abortSignal: AbortSignal.timeout(R2_METADATA_TIMEOUT_MS) });
+      for (const object of result.Contents ?? []) {
+        if (!object.Key) continue;
+        listed.push({
+          key: object.Key,
+          size: object.Size ?? 0,
+          lastModified: object.LastModified ?? new Date(0),
+        });
+      }
+      continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined;
+    } while (continuationToken);
+    return listed;
   }
 
   async deleteObject(key: string, etag?: string): Promise<void> {

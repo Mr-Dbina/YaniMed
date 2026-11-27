@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 
 export type AnalyticsRange = "7" | "30" | "90" | "all";
 
@@ -135,14 +135,14 @@ export async function getAnalyticsSummary(
 
   let response: Response;
   try {
-    response = await fetch(
-      `${API_BASE_URL}/analytics/summary?${searchParams.toString()}`,
+    response = await fetchWithAuth(
+      `/analytics/summary?${searchParams.toString()}`,
       { signal, cache: "no-store" },
     );
   } catch {
     if (signal?.aborted) throw new DOMException("Request cancelled", "AbortError");
     throw new AnalyticsApiError(
-      `Could not reach the API at ${API_BASE_URL}. Check the server and try again.`,
+      `Could not reach the API. Check the server and try again.`,
     );
   }
 

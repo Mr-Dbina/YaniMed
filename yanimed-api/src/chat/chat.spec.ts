@@ -7,6 +7,9 @@ import { ChatController } from './chat.controller.js';
 import { ChatGuard } from './chat.guard.js';
 import { SubjectChatService } from './subject-chat.service.js';
 import { OmniRouteService } from '../omniroute/omniroute.service.js';
+import { LEGACY_USER_ID } from '../auth/legacy-user.js';
+
+const USER_ID = LEGACY_USER_ID;
 
 describe('Chat HTTP contract (mocked gateway, no database)', () => {
   let app: INestApplication;
@@ -23,6 +26,10 @@ describe('Chat HTTP contract (mocked gateway, no database)', () => {
       }],
     }).compile();
     app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     await app.init();
   });
@@ -128,6 +135,10 @@ describe('Chat HTTP subject-answer throttle', () => {
       ],
     }).compile();
     app = module.createNestApplication();
+    app.use((req: { user?: { id: string } }, _res: unknown, next: () => void) => {
+      req.user = { id: USER_ID };
+      next();
+    });
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     await app.init();
   });

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Settings } from "lucide-react";
 import { settingsItems } from "@/components/settings/settings-items";
+import { useI18n } from "@/lib/i18n";
 
 const CLOSE_DELAY_MS = 150;
 
 export function SettingsMenu() {
   const pathname = usePathname();
+  const { t } = useI18n();
   // The opened path is stored alongside the flag so a route change closes the
   // panel without a setState-in-effect (which would cascade renders).
   const [state, setState] = useState({ open: false, path: pathname });
@@ -154,6 +156,7 @@ export function SettingsMenu() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
                   role="menuitem"
                   tabIndex={index === activeIndex ? 0 : -1}
                   className="settings-menu__item nav-item"
@@ -167,7 +170,7 @@ export function SettingsMenu() {
                   <span className="nav-icon">
                     <Icon size={18} strokeWidth={1.75} className="settings-menu__icon" aria-hidden="true" />
                   </span>
-                  <span className="settings-menu__label">{item.label}</span>
+                  <span className="settings-menu__label">{t(item.label)}</span>
                 </Link>
               );
             })}
@@ -179,6 +182,7 @@ export function SettingsMenu() {
         id={`${menuId}-trigger`}
         ref={triggerRef}
         href="/settings"
+        prefetch={true}
         className="sidebar__row settings-menu__trigger nav-item"
         data-active={pathname.startsWith("/settings")}
         aria-haspopup="menu"
@@ -196,7 +200,7 @@ export function SettingsMenu() {
         <span className="nav-icon">
           <Settings size={18} strokeWidth={1.75} className="settings-menu__icon" aria-hidden="true" />
         </span>
-        <span>Settings</span>
+        <span>{t("Settings")}</span>
       </Link>
     </div>
   );

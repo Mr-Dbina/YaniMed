@@ -13,14 +13,13 @@ import {
   Res,
   ServiceUnavailableException,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 type MulterFile = { originalname: string; mimetype: string; size: number; buffer: Buffer };
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ChatGuard } from '../chat/chat.guard.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
 import { StorageService } from '../storage/storage.service.js';
 import { validatePdfUpload } from '../storage/storage.service.js';
 import { Optional } from '@nestjs/common';
@@ -40,8 +39,7 @@ function isDocumentSubjectPdfUniqueViolation(error: unknown): boolean {
     || (text.includes('subjectId') && text.includes('pdfObjectId'));
 }
 
-@ApiTags('Documents (local development)')
-@UseGuards(ChatGuard)
+@ApiTags('Documents')
 @Controller('documents')
 export class DocumentController {
   constructor(
@@ -59,17 +57,18 @@ export class DocumentController {
     fileFilter: (_req, file, cb) => cb(null, file.mimetype === 'application/pdf'),
   }))
   async upload(
+    @CurrentUser() user: { id: string },
     @Body('subjectId') subjectId: string,
     @Body('duplicateAction') duplicateAction: string | undefined,
     @UploadedFile() file: MulterFile | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const subject = await this.prisma.subject.findUnique({ where: { id: subjectId } });
+    const subject = await this.prisma.subject.findUnique({ where: { id: subjectId, userId: user.id } });
     if (!subject || subject.status !== 'ACTIVE') throw new BadRequestException('Subject does not exist.');
     const { buffer, originalname } = validatePdfUpload(file as never);
     const sha256 = createHash('sha256').update(buffer).digest('hex');
 
-    const duplicate = await this.pdfObjects.findDuplicate(sha256, subject.id);
+    const duplicate = await this.pdfObjects.findDuplicate(sha256, subject.id, user.id);
     if (duplicate?.scope === 'same_subject') {
       if (!duplicateAction) {
         throw new ConflictException({
@@ -164,16 +163,17 @@ export class DocumentController {
   }
 
   @Get(':documentId/file')
-  @ApiOperation({ summary: 'Download the original PDF file for a document (local only)' })
+  @ApiOperation({ summary: 'Download the original PDF file for a document' })
   async file(
+    @CurrentUser() user: { id: string },
     @Param('documentId', new ParseUUIDPipe()) id: string,
     @Res() res: Response,
   ) {
     const document = await this.prisma.document.findUnique({
       where: { id },
-      select: { fileUrl: true, subject: { select: { status: true } } },
+      select: { fileUrl: true, subject: { select: { status: true, userId: true } } },
     });
-    if (!document || document.subject.status === 'DELETING') {
+    if (!document || document.subject.status === 'DELETING' || document.subject.userId !== user.id) {
       throw new NotFoundException('Document not found.');
     }
     let body: Buffer;

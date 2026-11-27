@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, X } from "lucide-react";
 import type { ExamReview, ReviewQuestion } from "@/lib/mock-test-api";
+import { StudyAidNotice } from "./study-aid-notice";
 
 type OutcomeFilter = "all" | "correct" | "incorrect";
 type PanelTab = "explanation" | "citation";
@@ -213,6 +214,8 @@ export function MockTestAnswers({
           Answer review
         </h1>
       </header>
+
+      <StudyAidNotice />
 
       <div className="mock-test__answers-toolbar">
         <div className="mock-test__pills" role="group" aria-label="Filter by result">

@@ -10,6 +10,7 @@ import { SubjectDetail, isChatSubject } from "@/components/subject-detail";
 import { CreateSubjectModal } from "@/components/create-subject-modal";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
+import { rememberNonSettingsPath } from "@/lib/settings-context";
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const router = useRouter();
@@ -27,11 +28,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const toggleSidebar = useSidebarStore((state) => state.toggle);
 
   useEffect(() => {
+    rememberNonSettingsPath(pathname);
     void hydrate();
-    if (window.matchMedia("(max-width: 767px)").matches) {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
       useSidebarStore.setState({ isCollapsed: true });
     }
-  }, [hydrate]);
+  }, [hydrate, pathname]);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
@@ -56,7 +58,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const selectSubject = (id: string) => {
     setActiveSubject(id);
     if (pathname !== "/mock-test") router.push(`/subjects/${subjectKey(id)}`);
-    if (window.matchMedia("(max-width: 767px)").matches) {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
       useSidebarStore.setState({ isCollapsed: true });
     }
   };
@@ -64,7 +66,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const openSubject = (id: string) => {
     setActiveSubject(id);
     router.push(`/subjects/${subjectKey(id)}`);
-    if (window.matchMedia("(max-width: 767px)").matches) {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
       useSidebarStore.setState({ isCollapsed: true });
     }
   };
@@ -87,7 +89,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
   return (
     <div className={`app${!children && chatSubject && isChatSubject(chatSubject) ? " app--chat" : ""}`}>
-      {collapsed && <button type="button" className="sidebar-open" aria-label="Open sidebar" onClick={toggleSidebar}><PanelLeft size={20} /></button>}
+      {collapsed && <button type="button" className="sidebar-open" aria-label="Open sidebar" onClick={toggleSidebar}><PanelLeft size={20} aria-hidden="true" /></button>}
       <Sidebar
         subjects={subjects}
         activeSubjectId={activeSubjectId}

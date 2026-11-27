@@ -6,6 +6,7 @@ import {
   AI_DAILY_BUDGET,
 } from '../generation.constants.js';
 import type { GenerationJobRepository } from '../generation-job.repository.js';
+import type { WorkerLogger } from '../worker/worker.types.js';
 import type {
   AiCallLogEntry,
   AiCallLogRepository,
@@ -92,6 +93,7 @@ interface HarnessOptions {
   sleep?: (ms: number) => Promise<void>;
   breaker?: CircuitBreaker;
   timeoutMs?: number;
+  logger?: WorkerLogger;
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -99,6 +101,9 @@ function makeHarness(options: HarnessOptions = {}) {
   const jobs = options.jobs ?? fakeJobs();
   const fetchImpl = options.fetchImpl ?? vi.fn();
   const sleep = options.sleep ?? vi.fn(async () => {});
+  const logger =
+    options.logger ??
+    ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() } satisfies WorkerLogger);
   const service = new GenerationAiService(
     jobs as unknown as GenerationJobRepository,
     logs as unknown as AiCallLogRepository,
@@ -111,9 +116,10 @@ function makeHarness(options: HarnessOptions = {}) {
       random: () => 0,
       breaker: options.breaker ?? new CircuitBreaker(() => 1_000),
       timeoutMs: options.timeoutMs,
+      logger,
     },
   );
-  return { service, logs, jobs, fetchImpl, sleep };
+  return { service, logs, jobs, fetchImpl, sleep, logger };
 }
 
 function completeInput(overrides: Record<string, unknown> = {}) {
@@ -544,5 +550,90 @@ describe('GenerationAiService embeddings', () => {
     ).rejects.toMatchObject({ code: 'GENERATION_PROVIDER_UNAVAILABLE' });
     expect(jobs.reserveAiCall).not.toHaveBeenCalled();
     expect(logs.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('GenerationAiService provider failure logging', () => {
+  function providerWarnings(warn: ReturnType<typeof vi.fn>) {
+    return warn.mock.calls
+      .filter(([event]) => event === 'generation.ai.provider_unavailable')
+      .map(([, fields]) => fields as Record<string, unknown>);
+  }
+
+  it('logs provider, status and sanitized upstream error on HTTP failure', async () => {
+    const warn = vi.fn();
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(401, {
+        error: { message: 'model quota exceeded\napi_key=secret-value' },
+      }),
+    );
+    const { service } = makeHarness({
+      fetchImpl: fetchImpl as AiFetch,
+      logger: { info: vi.fn(), warn, error: vi.fn() } satisfies WorkerLogger,
+    });
+
+    await expect(service.complete(completeInput())).rejects.toMatchObject({
+      code: 'GENERATION_PROVIDER_UNAVAILABLE',
+    });
+
+    expect(providerWarnings(warn)).toEqual([
+      expect.objectContaining({
+        provider: 'drafter-model',
+        statusCode: 401,
+        reason: 'HTTP_ERROR',
+        errorMessage: expect.stringContaining('model quota exceeded'),
+      }),
+    ]);
+    const fields = providerWarnings(warn)[0];
+    expect(fields.errorMessage).toContain('[redacted]');
+    expect(JSON.stringify(fields)).not.toContain('secret-value');
+    expect(JSON.stringify(fields)).not.toContain(CONFIG.apiKey);
+  });
+
+  it('logs the upstream network error after retries are exhausted', async () => {
+    const warn = vi.fn();
+    const fetchImpl = vi.fn(async () => {
+      throw new Error('socket hang up');
+    });
+    const { service } = makeHarness({
+      fetchImpl: fetchImpl as AiFetch,
+      logger: { info: vi.fn(), warn, error: vi.fn() } satisfies WorkerLogger,
+    });
+
+    await expect(service.complete(completeInput())).rejects.toMatchObject({
+      code: 'GENERATION_PROVIDER_UNAVAILABLE',
+    });
+
+    const fields = providerWarnings(warn).at(-1);
+    expect(fields).toMatchObject({
+      provider: 'drafter-model',
+      reason: 'NETWORK_ERROR',
+      errorMessage: 'socket hang up',
+    });
+  });
+
+  it('logs the embedding provider error', async () => {
+    const warn = vi.fn();
+    const embeddings = {
+      embedText: vi.fn(async () => {
+        throw new Error('embedding gateway 429');
+      }),
+    };
+    const { service } = makeHarness({
+      embeddings,
+      logger: { info: vi.fn(), warn, error: vi.fn() } satisfies WorkerLogger,
+    });
+
+    await expect(
+      service.embed({ jobId: JOB_ID, text: 'chunk text' }),
+    ).rejects.toMatchObject({ code: 'GENERATION_PROVIDER_UNAVAILABLE' });
+
+    expect(providerWarnings(warn)).toEqual([
+      expect.objectContaining({
+        provider: EMBEDDING_MODEL,
+        reason: 'EMBEDDING_FAILED',
+        errorMessage: 'embedding gateway 429',
+      }),
+    ]);
   });
 });

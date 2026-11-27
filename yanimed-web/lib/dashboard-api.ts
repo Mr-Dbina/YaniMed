@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 
 export type DashboardRange = "7" | "30" | "all";
 
@@ -99,14 +99,14 @@ export async function getDashboard(
 ): Promise<DashboardData> {
   let response: Response;
   try {
-    response = await fetch(
-      `${API_BASE_URL}/dashboard?range=${encodeURIComponent(range)}`,
+    response = await fetchWithAuth(
+      `/dashboard?range=${encodeURIComponent(range)}`,
       { signal, cache: "no-store" },
     );
   } catch {
     if (signal?.aborted) throw new DOMException("Request cancelled", "AbortError");
     throw new DashboardApiError(
-      `Could not reach the API at ${API_BASE_URL}. Check the server and try again.`,
+      `Could not reach the API. Check the server and try again.`,
     );
   }
 

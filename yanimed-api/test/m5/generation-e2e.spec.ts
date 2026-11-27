@@ -1,5 +1,7 @@
 import './e2e/test-db.js';
+import './e2e/test-auth.js';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { signE2eToken } from './e2e/test-auth.js';
 import type {
   CreateGenerationJobResponse,
   GenerationProgressDto,
@@ -16,12 +18,14 @@ import { createFakeAi, type FakeAi } from './e2e/fake-ai.js';
 
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
 const ORIGINAL_MOCK_TEST_ENABLED = process.env.MOCK_TEST_ENABLED;
+let authToken = '';
 
 beforeAll(async () => {
   // NODE_ENV=e2e makes the runtime treat this as a real (non-test-runner) boot.
   // The M5 flag is read from process.env by the guard on every request.
   process.env.NODE_ENV = 'e2e';
   process.env.MOCK_TEST_ENABLED = 'true';
+  authToken = await signE2eToken();
   // Remove rows left behind by a crashed earlier run.
   await deleteE2eFixtures();
 });
@@ -72,10 +76,13 @@ async function request<T>(
     method === 'POST'
       ? {
           method,
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${authToken}`,
+          },
           body: JSON.stringify(body ?? {}),
         }
-      : { method };
+      : { method, headers: { authorization: `Bearer ${authToken}` } };
   const response = await fetch(`${app.url}${path}`, init);
   const text = await response.text();
   const parsed: unknown = text.length === 0 ? null : JSON.parse(text);

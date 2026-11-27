@@ -7,8 +7,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ROGER_VOICE_ID, VOICE_IDS } from './voices.js';
 
-export const ROGER_VOICE_ID = 'CwhRBWXzGAHq8TQ4Fs17';
+export { ROGER_VOICE_ID };
+
+const ALLOWED_VOICE_IDS = [...VOICE_IDS, ROGER_VOICE_ID];
 
 export class SynthesizeDto {
   @ApiProperty({ maxLength: 2000 })
@@ -20,9 +23,9 @@ export class SynthesizeDto {
   @MaxLength(2000)
   text!: string;
 
-  @ApiPropertyOptional({ enum: [ROGER_VOICE_ID], default: ROGER_VOICE_ID })
+  @ApiPropertyOptional({ enum: ALLOWED_VOICE_IDS, default: 'breeze' })
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsString()
-  @IsIn([ROGER_VOICE_ID])
+  @IsIn(ALLOWED_VOICE_IDS)
   voiceId?: string;
 }

@@ -11,6 +11,7 @@ import {
   createDocument,
   prisma,
 } from './helpers.js';
+import { LEGACY_USER_ID } from '../../src/auth/legacy-user.js';
 
 describe('M6 PDF Viewer Auth & Error Handling', () => {
   let documentController: DocumentController;
@@ -75,7 +76,7 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
         status: vi.fn().mockReturnThis(),
       } as any;
 
-      await documentController.file(testDocumentId, mockRes);
+      await documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes);
 
       expect(mockStorage.getObject).toHaveBeenCalledWith(
         expect.stringContaining('ZZ-m6/file-')
@@ -90,11 +91,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(nonExistentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, nonExistentId, mockRes)
       ).rejects.toThrow(NotFoundException);
 
       await expect(
-        documentController.file(nonExistentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, nonExistentId, mockRes)
       ).rejects.toThrow('Document not found.');
     });
 
@@ -111,11 +112,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(document.id, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, document.id, mockRes)
       ).rejects.toThrow(NotFoundException);
 
       await expect(
-        documentController.file(document.id, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, document.id, mockRes)
       ).rejects.toThrow('Document not found.');
 
       // Cleanup - restore subject status so it can be deleted
@@ -133,11 +134,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow(NotFoundException);
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow('Document file not found.');
     });
 
@@ -149,11 +150,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow(NotFoundException);
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow('Document file not found.');
     });
 
@@ -165,11 +166,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow(ServiceUnavailableException);
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow('Document storage unavailable.');
     });
 
@@ -181,11 +182,11 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow(ServiceUnavailableException);
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow('Document storage unavailable.');
     });
 
@@ -197,7 +198,7 @@ describe('M6 PDF Viewer Auth & Error Handling', () => {
       const mockRes = { setHeader: vi.fn(), send: vi.fn() } as any;
 
       await expect(
-        documentController.file(testDocumentId, mockRes)
+        documentController.file({ id: LEGACY_USER_ID }, testDocumentId, mockRes)
       ).rejects.toThrow(ServiceUnavailableException);
     });
   });

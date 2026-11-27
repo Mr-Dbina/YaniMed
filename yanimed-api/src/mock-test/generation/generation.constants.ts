@@ -55,9 +55,9 @@ export const BREAKER_FAILURE_THRESHOLD = 5;
 export const BREAKER_COOLDOWN_MS = 60_000;
 
 /**
- * The bank stores no embeddings, so at most this many bank questions are
- * embedded per job. Later refs are still checked for same-page facts and are
- * counted as skipped by Check C.
+ * At most this many bank questions are embedded per job. Stored vectors are
+ * reused; only missing or stale ones are embedded. Later refs are still checked
+ * for same-page facts and are counted as skipped by Check C.
  */
 export const BANK_EMBED_CAP = 60;
 

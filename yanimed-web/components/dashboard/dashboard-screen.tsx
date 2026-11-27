@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, MessagesSquare, X } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import { discardAttempt } from "@/lib/mock-test-api";
 import {
@@ -12,7 +11,6 @@ import {
   getDashboard,
   type DashboardBandLabel,
   type DashboardData,
-  type DashboardFocusTopic,
   type DashboardRange,
   type DashboardUnfinished,
 } from "@/lib/dashboard-api";
@@ -55,128 +53,6 @@ const subtitle = "text-[13px] text-[hsl(var(--muted-foreground))]";
 const subjectGrid =
   "mt-3 grid grid-cols-[minmax(0,1fr)_40px_72px] items-center gap-x-2.5 gap-y-1.5 sm:grid-cols-[90px_minmax(0,1fr)_40px_72px]";
 
-function FocusChoiceDialog({
-  topic,
-  onClose,
-  onOpenChat,
-  onTakeMockTest,
-}: {
-  topic: DashboardFocusTopic;
-  onClose: () => void;
-  onOpenChat: () => void;
-  onTakeMockTest: () => void;
-}) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    panelRef.current?.querySelector<HTMLElement>("button.choice-option")?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") return;
-    const focusables =
-      panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])");
-    if (!focusables || focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  return (
-    <div
-      className="subject-modal__overlay subject-modal__overlay--fixed focus-choice-overlay"
-      onMouseDown={onClose}
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        className="focus-choice"
-        onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={onPanelKeyDown}
-      >
-        <button
-          type="button"
-          aria-label="Close"
-          className="focus-choice__close"
-          onClick={onClose}
-        >
-          <X size={20} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-
-        <h2 id={titleId} className="focus-choice__title">
-          What would you like to do?
-        </h2>
-        <p className="focus-choice__subtitle">
-          Choose how you want to improve in this topic.
-        </p>
-        <p id={descriptionId} className="focus-choice__context sr-only">
-          {topic.topicName} in {topic.subjectName}
-        </p>
-
-        <div className="focus-choice__options">
-          <button
-            type="button"
-            className="choice-option"
-            onClick={onTakeMockTest}
-          >
-            <span className="choice-icon">
-              <ClipboardCheck size={22} strokeWidth={1.75} aria-hidden="true" />
-            </span>
-            <span className="focus-choice__option-body">
-              <span className="focus-choice__option-label">Take a Mock Test</span>
-              <span className="focus-choice__badge focus-choice__badge--mock">Practice</span>
-              <span className="focus-choice__option-desc">
-                Test your knowledge with practice questions based on your
-                uploaded PDFs.
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="choice-option"
-            onClick={onOpenChat}
-          >
-            <span className="choice-icon">
-              <MessagesSquare size={22} strokeWidth={1.75} aria-hidden="true" />
-            </span>
-            <span className="focus-choice__option-body">
-              <span className="focus-choice__option-label">Open Subject Chat</span>
-              <span className="focus-choice__badge focus-choice__badge--chat">Study</span>
-              <span className="focus-choice__option-desc">
-                Review this topic, ask questions, and get explanations from
-                your uploaded PDFs.
-              </span>
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className={`${panel} flex flex-col gap-1`}>
@@ -216,8 +92,6 @@ export function DashboardScreen() {
   const error = result?.key === requestKey ? result.error : null;
 
   const [discardTarget, setDiscardTarget] = useState<DashboardUnfinished | null>(null);
-  const [choiceTopic, setChoiceTopic] = useState<DashboardFocusTopic | null>(null);
-  const choiceTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [discardBusy, setDiscardBusy] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
@@ -270,33 +144,19 @@ export function DashboardScreen() {
     }
   };
 
-  const closeChoice = () => {
-    setChoiceTopic(null);
-    requestAnimationFrame(() => choiceTriggerRef.current?.focus());
-  };
-
-  const openSubjectChat = () => {
-    if (!choiceTopic) return;
-    const subjectId = choiceTopic.subjectId;
-    closeChoice();
-    router.push(`/subjects/${subjectId}`);
-  };
-
-  const openMockTest = () => {
-    if (!choiceTopic) return;
-    const subjectId = choiceTopic.subjectId;
-    closeChoice();
-    router.push(`/mock-test?subjectId=${encodeURIComponent(subjectId)}`);
-  };
-
   const empty = data !== null && data.totals.testsTaken === 0 && data.study.heatmap.length === 0;
 
   return (
     <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3.5">
       <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="m-0 text-2xl font-semibold text-[hsl(var(--foreground))]">Dashboard</h1>
-          <p className={`m-0 mt-0.5 ${subtitle}`}>Your study progress and performance.</p>
+        <div className="flex items-center gap-4">
+          <span className="inline-flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-2xl bg-[hsl(var(--primary-tint))] text-[hsl(var(--primary))]" aria-hidden="true">
+            <LayoutGrid size={26} aria-hidden="true" />
+          </span>
+          <div>
+            <h1 className="m-0 text-2xl font-semibold text-[hsl(var(--foreground))]">Dashboard</h1>
+            <p className={`m-0 mt-0.5 ${subtitle}`}>Your study progress and performance.</p>
+          </div>
         </div>
 
         <div
@@ -445,23 +305,14 @@ export function DashboardScreen() {
               <ul className="mt-1 flex list-none flex-col p-0">
                 {data.focusTopics.map((topic) => (
                   <li key={topic.topicKey} className="mt-2.5">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-label={`Study ${topic.topicName} in ${topic.subjectName}`}
-                      className="focus-row flex w-full items-center justify-between gap-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-3 py-2.5 text-left font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--ring))]"
-                      onClick={(event) => {
-                        choiceTriggerRef.current = event.currentTarget;
-                        setChoiceTopic(topic);
-                      }}
-                    >
+                    <div className="flex w-full items-center justify-between gap-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-3 py-2.5 text-left font-[inherit]">
                       <span className="min-w-0 truncate text-[13px] text-[hsl(var(--foreground))]">
                         {topic.topicName}
                       </span>
-                      <span className="focus-subject flex-shrink-0 whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">
+                      <span className="flex-shrink-0 whitespace-nowrap text-xs text-[hsl(var(--muted-foreground))]">
                         {topic.subjectName}
                       </span>
-                    </button>
+                    </div>
                   </li>
                 ))}
                 {data.focusTopics.length === 0 && (
@@ -522,15 +373,6 @@ export function DashboardScreen() {
             </section>
           </div>
         </>
-      )}
-
-      {choiceTopic && (
-        <FocusChoiceDialog
-          topic={choiceTopic}
-          onClose={closeChoice}
-          onOpenChat={openSubjectChat}
-          onTakeMockTest={openMockTest}
-        />
       )}
 
       <ConfirmDialog

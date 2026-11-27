@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceModule } from './voice.module.js';
 import { VoiceService } from './voice.service.js';
 import { VoiceGuard } from './voice.guard.js';
+import { registerVoicePreferences } from '../settings/voice-preferences.js';
 import { MAX_AUDIO_BYTES } from './audio.validation.js';
 
 const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(100)]);
@@ -76,6 +77,16 @@ describe('Voice HTTP endpoints (mocked provider)', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
+
+  it('lists the five selectable voices without provider ids', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/voice/voices')
+      .set('Host', host)
+      .expect(200);
+    expect(res.body).toHaveLength(5);
+    expect(res.body[0]).toMatchObject({ id: 'breeze', label: 'Breeze' });
+    expect(res.body[0]).not.toHaveProperty('providerVoiceId');
+  });
 
   it('transcribes an audio upload with scribe_v1', async () => {
     fetchMock.mockResolvedValue(
@@ -211,9 +222,54 @@ describe('Voice provider transport', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
+    registerVoicePreferences(async () => null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it('uses saved voice and language unless synthesis overrides them', async () => {
+    registerVoicePreferences(async () => ({ voiceId: 'ember', voiceLanguage: 'fil' }));
+    fetchMock.mockResolvedValueOnce(providerAudio());
+    await service.synthesize('Kumusta', undefined, 'u1');
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toContain('text-to-speech/21m00Tcm4TlvDq8ikWAM');
+    expect(JSON.parse(options.body)).toMatchObject({
+      text: 'Kumusta',
+      language_code: 'fil',
+    });
+
+    fetchMock.mockResolvedValueOnce(providerAudio());
+    await service.synthesize('Hello', 'breeze', 'u1');
+    const [overrideUrl] = fetchMock.mock.calls[1];
+    expect(overrideUrl).toContain('text-to-speech/CwhRBWXzGAHq8TQ4Fs17');
+  });
+
+  it('passes the saved language to STT independently of TTS settings', async () => {
+    registerVoicePreferences(async () => ({ voiceId: 'ember', voiceLanguage: 'fil' }));
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: 'sige' })));
+    await expect(
+      service.transcribe(
+        { buffer: mp3, mimetype: 'audio/mpeg', size: mp3.length },
+        'u1',
+      ),
+    ).resolves.toEqual({ text: 'sige' });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.body.get('model_id')).toBe('scribe_v1');
+    expect(options.body.get('language_code')).toBe('fil');
+  });
+
+  it('auto-detects STT language and ignores dictation preference', async () => {
+    registerVoicePreferences(async () => ({ voiceId: 'breeze', voiceLanguage: 'auto' }));
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: 'ok' })));
+    await expect(
+      service.transcribe(
+        { buffer: mp3, mimetype: 'audio/mpeg', size: mp3.length },
+        'u1',
+      ),
+    ).resolves.toEqual({ text: 'ok' });
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.body.get('language_code')).toBeNull();
   });
 
   it('handles absent configuration without provider access', async () => {

@@ -259,6 +259,7 @@ export class EmbeddingService {
       let skippedChunks = 0;
       let done = 0;
       const failures: unknown[] = [];
+      let firstFailureLogged = false;
       for (const chunk of document.chunks) {
         if (ctx?.lost) throw new LeaseLostError();
         try {
@@ -274,6 +275,14 @@ export class EmbeddingService {
         } catch (error) {
           if (error instanceof LeaseLostError) throw error;
           failures.push(error);
+          if (!firstFailureLogged) {
+            firstFailureLogged = true;
+            const err = error instanceof Error ? error : new Error(String(error));
+            const code = (err as Error & { code?: string }).code ?? 'UNKNOWN';
+            this.logger.error(
+              `embedding.chunk_failed ${JSON.stringify({ chunkId: chunk.id, documentId, code, message: err.message })}`,
+            );
+          }
         }
 
         done += 1;
@@ -282,6 +291,20 @@ export class EmbeddingService {
           this.logger.log(
             `embedding.progress ${JSON.stringify({ done, total, failures: failures.length })}`,
           );
+          if (done === EMBEDDING_PROGRESS_EVERY && failures.length === EMBEDDING_PROGRESS_EVERY) {
+            const firstFailure = failures[0];
+            const msg = firstFailure instanceof Error ? firstFailure.message : String(firstFailure);
+            this.logger.error(
+              `embedding.abort ${JSON.stringify({ documentId, reason: 'first_batch_all_failed', batchSize: EMBEDDING_PROGRESS_EVERY, firstError: msg })}`,
+            );
+            await writeDocument({
+              embeddedChunks,
+              status: 'FAILED',
+              errorMessage: `Embedding aborted: first ${EMBEDDING_PROGRESS_EVERY} chunks all failed. First error: ${msg}`,
+            });
+            const err = firstFailure instanceof Error ? firstFailure : new Error(msg);
+            throw err;
+          }
         }
       }
 

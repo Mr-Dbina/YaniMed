@@ -40,7 +40,7 @@ describe('PdfObjectService', () => {
   });
 
   it('finds a duplicate PdfObject', async () => {
-    const pdfObject = { id: 'po-1', sha256: 'c'.repeat(64), documents: [{ id: 'doc-1', subjectId: 'subject-1', title: 'existing.pdf' }] };
+    const pdfObject = { id: 'po-1', sha256: 'c'.repeat(64), documents: [{ id: 'doc-1', subjectId: 'subject-1', title: 'existing.pdf', subject: { userId: '00000000-0000-4000-8000-000000000001' } }] };
     const prisma = { pdfObject: { findUnique: vi.fn().mockResolvedValue(pdfObject) } };
     const storage = {};
     const service = new PdfObjectService(prisma as never, storage as never);
@@ -50,13 +50,14 @@ describe('PdfObjectService', () => {
   });
 
   it('prefers the oldest same-Subject Document over an older other-Subject Document', async () => {
+    const legacyUserId = '00000000-0000-4000-8000-000000000001';
     const pdfObject = {
       id: 'po-1',
       sha256: 'c'.repeat(64),
       documents: [
-        { id: 'doc-old-other', subjectId: 'subject-2', title: 'other.pdf' },
-        { id: 'doc-same-oldest', subjectId: 'subject-1', title: 'same-oldest.pdf' },
-        { id: 'doc-same-newer', subjectId: 'subject-1', title: 'same-newer.pdf' },
+        { id: 'doc-old-other', subjectId: 'subject-2', title: 'other.pdf', subject: { userId: legacyUserId } },
+        { id: 'doc-same-oldest', subjectId: 'subject-1', title: 'same-oldest.pdf', subject: { userId: legacyUserId } },
+        { id: 'doc-same-newer', subjectId: 'subject-1', title: 'same-newer.pdf', subject: { userId: legacyUserId } },
       ],
     };
     const prisma = { pdfObject: { findUnique: vi.fn().mockResolvedValue(pdfObject) } };

@@ -2,65 +2,91 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
-const AUTO = "Auto detect";
+interface LanguageOption {
+  code: string;
+  label: string;
+}
 
-const LANGUAGES = [
-  "Albanian",
-  "Armenian",
-  "Bahasa Melayu",
-  "bosanski",
-  "Burmese",
-  "català",
-  "čeština",
-  "dansk",
-  "Deutsch",
-  "Eesti",
-  "Español",
-  "Esperanto",
-  "Filipino",
-  "Français",
-  "한국어",
-  "Italiano",
-  "עברית",
-  "Magyar",
-  "Nederlands",
-  "Norsk",
-  "Polski",
-  "Português",
-  "Русский",
-  "Suomi",
-  "Svenska",
-  "Tagalog",
-  "Taglish",
-  "Türkçe",
-  "Українська",
-  "việt",
+const LANGUAGES: LanguageOption[] = [
+  { code: "auto", label: "Auto detect" },
+  { code: "fil", label: "Filipino" },
+  { code: "en", label: "English" },
+  { code: "af", label: "Afrikaans" },
+  { code: "sq", label: "Albanian" },
+  { code: "am", label: "Amharic" },
+  { code: "ar", label: "Arabic" },
+  { code: "bn", label: "Bangla" },
+  { code: "ca", label: "Català" },
+  { code: "cs", label: "čeština" },
+  { code: "da", label: "dansk" },
+  { code: "de", label: "Deutsch" },
+  { code: "el", label: "Ελληνικά" },
+  { code: "es", label: "Español" },
+  { code: "et", label: "Eesti" },
+  { code: "fa", label: "فارسی" },
+  { code: "fi", label: "Suomi" },
+  { code: "fr", label: "Français" },
+  { code: "he", label: "עברית" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "hr", label: "Hrvatski" },
+  { code: "hu", label: "Magyar" },
+  { code: "id", label: "Bahasa Indonesia" },
+  { code: "it", label: "Italiano" },
+  { code: "ja", label: "日本語" },
+  { code: "ko", label: "한국어" },
+  { code: "ms", label: "Bahasa Melayu" },
+  { code: "nl", label: "Nederlands" },
+  { code: "no", label: "Norsk" },
+  { code: "pl", label: "Polski" },
+  { code: "pt", label: "Português" },
+  { code: "ro", label: "Română" },
+  { code: "ru", label: "Русский" },
+  { code: "sk", label: "Slovenčina" },
+  { code: "sv", label: "Svenska" },
+  { code: "th", label: "ไทย" },
+  { code: "tr", label: "Türkçe" },
+  { code: "uk", label: "Українська" },
+  { code: "ur", label: "اردو" },
+  { code: "vi", label: "Tiếng Việt" },
+  { code: "zh", label: "中文" },
 ];
+
+function languageLabel(option: LanguageOption, t: (key: string) => string): string {
+  return option.code === "auto" || option.code === "en" || option.code === "fil"
+    ? t(option.label)
+    : option.label;
+}
 
 interface LanguageSelectProps {
   value: string;
-  onChange: (value: string) => void;
+  onChange: (code: string) => void;
 }
 
 export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const options = useMemo(() => {
-    const all = [AUTO, ...LANGUAGES];
     const q = query.trim().toLowerCase();
-    return q ? all.filter((l) => l.toLowerCase().includes(q)) : all;
-  }, [query]);
+    return q
+      ? LANGUAGES.filter((language) =>
+          language.code.includes(q) || language.label.toLowerCase().includes(q) ||
+          languageLabel(language, t).toLowerCase().includes(q),
+        )
+      : LANGUAGES;
+  }, [query, t]);
+
+  const selectedLabel = languageLabel(LANGUAGES.find((language) => language.code === value) ?? LANGUAGES[0], t);
 
   useEffect(() => {
     if (!open) return;
-
     const onPointerDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -72,7 +98,6 @@ export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
         triggerRef.current?.focus();
       }
     };
-
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -86,15 +111,13 @@ export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
       setOpen(false);
       return;
     }
-    // Seed the highlight from the current value here rather than in an effect,
-    // which would cascade renders. The input uses autoFocus instead.
-    const selected = options.indexOf(value);
+    const selected = options.findIndex((language) => language.code === value);
     setActiveIndex(selected >= 0 ? selected : 0);
     setOpen(true);
   };
 
-  const choose = (next: string) => {
-    onChange(next);
+  const choose = (code: string) => {
+    onChange(code);
     setOpen(false);
     setQuery("");
     triggerRef.current?.focus();
@@ -108,14 +131,13 @@ export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
       optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      const next =
-        options.length === 0 ? 0 : (activeIndex - 1 + options.length) % options.length;
+      const next = options.length === 0 ? 0 : (activeIndex - 1 + options.length) % options.length;
       setActiveIndex(next);
       optionRefs.current[next]?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") {
       event.preventDefault();
       const picked = options[activeIndex];
-      if (picked) choose(picked);
+      if (picked) choose(picked.code);
     }
   };
 
@@ -129,7 +151,7 @@ export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
         aria-expanded={open}
         onClick={toggle}
       >
-        {value}
+        {selectedLabel}
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -140,38 +162,37 @@ export function LanguageSelect({ value, onChange }: LanguageSelectProps) {
           <div className="lang-select__search">
             <Search size={15} strokeWidth={1.7} aria-hidden="true" />
             <input
-              ref={inputRef}
               autoFocus
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+              onChange={(event) => {
+                setQuery(event.target.value);
                 setActiveIndex(0);
               }}
-              placeholder="Search languages"
-              aria-label="Search languages"
+              placeholder={t("Search languages")}
+              aria-label={t("Search languages")}
               className="lang-select__input"
             />
           </div>
 
           <div role="listbox" aria-label="Language" className="lang-select__list">
             {options.length === 0 ? (
-              <p className="lang-select__empty">No languages found</p>
+              <p className="lang-select__empty">{t("No results")}</p>
             ) : (
-              options.map((lang, index) => (
+              options.map((language, index) => (
                 <button
-                  key={lang}
+                  key={language.code}
                   type="button"
                   role="option"
-                  aria-selected={lang === value}
+                  aria-selected={language.code === value}
                   ref={(node) => {
                     optionRefs.current[index] = node;
                   }}
                   className={`lang-select__option${index === activeIndex ? " lang-select__option--active" : ""}`}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => choose(lang)}
+                  onClick={() => choose(language.code)}
                 >
-                  {lang}
-                  {lang === value ? (
+                  {languageLabel(language, t)}
+                  {language.code === value ? (
                     <Check size={15} strokeWidth={1.9} aria-hidden="true" />
                   ) : null}
                 </button>

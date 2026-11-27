@@ -20,6 +20,7 @@ import {
   type DashboardRange,
   type FocusTopicRow,
 } from './dashboard.logic.js';
+import { resolveDefaultUserId } from '../auth/legacy-user.js';
 
 interface TotalsRow {
   testsTaken: number;
@@ -65,20 +66,20 @@ interface UnfinishedRow {
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getDashboard(range: DashboardRange = 'all'): Promise<DashboardResponse> {
+  async getDashboard(range: DashboardRange = 'all', userId: string = resolveDefaultUserId()): Promise<DashboardResponse> {
     const days = rangeDays(range);
     const now = new Date();
     const today = manilaToday(now);
 
     const [totals, subjectRows, focusRows, recentRows, heatmapRows, dayRows, unfinishedRows] =
       await Promise.all([
-        this.loadTotals(days),
-        this.loadSubjects(days),
-        this.loadFocusTopics(days),
-        this.loadRecentTests(days),
-        this.loadHeatmap(),
-        this.loadStudyDays(),
-        this.loadUnfinished(),
+        this.loadTotals(userId, days),
+        this.loadSubjects(userId, days),
+        this.loadFocusTopics(userId, days),
+        this.loadRecentTests(userId, days),
+        this.loadHeatmap(userId),
+        this.loadStudyDays(userId),
+        this.loadUnfinished(userId),
       ]);
 
     const subjects: DashboardSubjectDto[] = subjectRows.map((row) => {
@@ -137,7 +138,7 @@ export class DashboardService {
     };
   }
 
-  private async loadTotals(days: number | null): Promise<TotalsRow> {
+  private async loadTotals(userId: string, days: number | null): Promise<TotalsRow> {
     const rows = await this.prisma.$queryRaw<TotalsRow[]>(Prisma.sql`
       SELECT count(*)::int AS "testsTaken",
              COALESCE(sum(
@@ -152,12 +153,13 @@ export class DashboardService {
       JOIN "Subject" s ON s."id" = a."subjectId"
       WHERE a."status" = 'COMPLETED'
         AND s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
         ${this.rangeFilter(days)}
     `);
     return rows[0] ?? { testsTaken: 0, questionsAnswered: 0 };
   }
 
-  private async loadSubjects(days: number | null): Promise<SubjectRow[]> {
+  private async loadSubjects(userId: string, days: number | null): Promise<SubjectRow[]> {
     return this.prisma.$queryRaw<SubjectRow[]>(Prisma.sql`
       SELECT s."id" AS "subjectId",
              s."name" AS "name",
@@ -171,12 +173,13 @@ export class DashboardService {
       LEFT JOIN "AttemptResult" ar
         ON ar."attemptId" = a."id" ${this.rangeFilter(days)}
       WHERE s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
       GROUP BY s."id", s."name"
       ORDER BY s."name" ASC, s."id" ASC
     `);
   }
 
-  private async loadFocusTopics(days: number | null): Promise<DashboardFocusTopicDto[]> {
+  private async loadFocusTopics(userId: string, days: number | null): Promise<DashboardFocusTopicDto[]> {
     const rows = await this.prisma.$queryRaw<FocusTopicRow[]>(Prisma.sql`
       SELECT a."subjectId" AS "subjectId",
              s."name" AS "subjectName",
@@ -196,6 +199,7 @@ export class DashboardService {
         ON st."subjectId" = a."subjectId" AND st."key" = t."topicKey"
       WHERE a."status" = 'COMPLETED'
         AND s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
         ${this.rangeFilter(days)}
       GROUP BY a."subjectId", s."name", t."topicKey", st."name"
     `);
@@ -208,7 +212,7 @@ export class DashboardService {
     }));
   }
 
-  private async loadRecentTests(days: number | null): Promise<RecentRow[]> {
+  private async loadRecentTests(userId: string, days: number | null): Promise<RecentRow[]> {
     return this.prisma.$queryRaw<RecentRow[]>(Prisma.sql`
       SELECT ar."attemptId" AS "attemptId",
              a."subjectId" AS "subjectId",
@@ -221,13 +225,14 @@ export class DashboardService {
       JOIN "Subject" s ON s."id" = a."subjectId"
       WHERE a."status" = 'COMPLETED'
         AND s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
         ${this.rangeFilter(days)}
       ORDER BY ar."createdAt" DESC, ar."attemptId" DESC
       LIMIT 3
     `);
   }
 
-  private async loadHeatmap(): Promise<HeatmapRow[]> {
+  private async loadHeatmap(userId: string): Promise<HeatmapRow[]> {
     return this.prisma.$queryRaw<HeatmapRow[]>(Prisma.sql`
       WITH study_days AS (
         SELECT ((ar."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila')::date AS day
@@ -236,6 +241,7 @@ export class DashboardService {
         JOIN "Subject" s ON s."id" = a."subjectId"
         WHERE a."status" = 'COMPLETED'
           AND s."status" != 'DELETING'
+          AND s."userId" = ${userId}::uuid
           AND ((ar."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila')::date
               >= ((now() AT TIME ZONE 'Asia/Manila'))::date - 364
         UNION ALL
@@ -245,6 +251,7 @@ export class DashboardService {
         JOIN "Subject" s ON s."id" = c."subjectId"
         WHERE m."role" = 'USER'
           AND s."status" != 'DELETING'
+          AND s."userId" = ${userId}::uuid
           AND ((m."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila')::date
               >= ((now() AT TIME ZONE 'Asia/Manila'))::date - 364
       )
@@ -256,7 +263,7 @@ export class DashboardService {
     `);
   }
 
-  private async loadStudyDays(): Promise<DayRow[]> {
+  private async loadStudyDays(userId: string): Promise<DayRow[]> {
     return this.prisma.$queryRaw<DayRow[]>(Prisma.sql`
       SELECT to_char(day, 'YYYY-MM-DD') AS "day"
       FROM (
@@ -266,6 +273,7 @@ export class DashboardService {
         JOIN "Subject" s ON s."id" = a."subjectId"
         WHERE a."status" = 'COMPLETED'
           AND s."status" != 'DELETING'
+          AND s."userId" = ${userId}::uuid
         UNION
         SELECT DISTINCT ((m."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Manila')::date AS day
         FROM "Message" m
@@ -273,12 +281,13 @@ export class DashboardService {
         JOIN "Subject" s ON s."id" = c."subjectId"
         WHERE m."role" = 'USER'
           AND s."status" != 'DELETING'
+          AND s."userId" = ${userId}::uuid
       ) AS days
       ORDER BY day ASC
     `);
   }
 
-  private async loadUnfinished(): Promise<UnfinishedRow[]> {
+  private async loadUnfinished(userId: string): Promise<UnfinishedRow[]> {
     return this.prisma.$queryRaw<UnfinishedRow[]>(Prisma.sql`
       SELECT a."id" AS "attemptId",
              a."subjectId" AS "subjectId",
@@ -296,6 +305,7 @@ export class DashboardService {
       JOIN "Subject" s ON s."id" = a."subjectId"
       WHERE a."status" IN ('GENERATING', 'READY', 'IN_PROGRESS', 'AWAITING_SUBMISSION')
         AND s."status" != 'DELETING'
+        AND s."userId" = ${userId}::uuid
       ORDER BY a."lastActivityAt" DESC, a."id" DESC
     `);
   }

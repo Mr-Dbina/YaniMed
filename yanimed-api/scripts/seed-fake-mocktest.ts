@@ -20,6 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { LEGACY_USER_ID } from '../src/auth/legacy-user.js';
 
 const SUBJECT_NAME = 'ZZ-fake-mocktest';
 const DOCUMENT_TITLE = 'FAKE Mock Test Fixture Document (ZZ-fake-mocktest)';
@@ -471,7 +472,7 @@ function printPlan(): void {
 
 async function dryRun(prisma: PrismaClient): Promise<void> {
   const subject = await prisma.subject.findUnique({
-    where: { name: SUBJECT_NAME },
+    where: { userId_name: { userId: LEGACY_USER_ID, name: SUBJECT_NAME } },
     select: { id: true },
   });
 
@@ -501,7 +502,7 @@ async function dryRun(prisma: PrismaClient): Promise<void> {
 
 async function apply(prisma: PrismaClient): Promise<void> {
   const existing = await prisma.subject.findUnique({
-    where: { name: SUBJECT_NAME },
+    where: { userId_name: { userId: LEGACY_USER_ID, name: SUBJECT_NAME } },
     select: { id: true },
   });
   if (existing) {
@@ -622,7 +623,7 @@ async function apply(prisma: PrismaClient): Promise<void> {
 
 async function cleanup(prisma: PrismaClient): Promise<void> {
   const subject = await prisma.subject.findUnique({
-    where: { name: SUBJECT_NAME },
+    where: { userId_name: { userId: LEGACY_USER_ID, name: SUBJECT_NAME } },
     select: { id: true, name: true },
   });
 

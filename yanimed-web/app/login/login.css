@@ -1,0 +1,858 @@
+.yl-root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --field: #f4f5f8;
+  --line: #e7e8ee;
+  --text: #14161c;
+  --muted: #6a6f7d;
+  --pink: #FF4F8B;
+  --pink-d: #D92B6A;
+  --pink-50: #fff0f5;
+  --green: #10A275;
+  --green-d: #0a7d5c;
+  --green-50: #e8f8f1;
+  --danger: #d93a4a;
+  --ok: #0a7d5c;
+  --r: 12px;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2vh, 24px);
+  padding-top: max(env(safe-area-inset-top, 0px), clamp(8px, 2vh, 24px));
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), clamp(8px, 2vh, 24px));
+  font-family: var(--font-manrope), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background-color: var(--bg);
+  background-image: radial-gradient(800px 520px at 6% 0%, rgba(255, 79, 139, .13), transparent 60%), radial-gradient(800px 560px at 100% 100%, rgba(16, 162, 117, .16), transparent 60%);
+  background-attachment: fixed;
+}
+
+.yl-root *,
+.yl-root *::before,
+.yl-root *::after {
+  box-sizing: inherit;
+}
+
+/* ---------- Splash (the logo animation) ---------- */
+.yl-root #splash {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  cursor: pointer;
+  transition: opacity .55s ease, visibility .55s;
+}
+
+.yl-root #splash.out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.yl-root #splash.out .lock {
+  transform: scale(.94);
+}
+
+.yl-root .lock {
+  --fs: clamp(40px, 11vw, 92px);
+  display: flex;
+  align-items: center;
+  font-family: var(--font-poppins), sans-serif;
+  font-weight: 700;
+  font-size: var(--fs);
+  line-height: 1;
+  letter-spacing: -.03em;
+  transition: transform .55s ease;
+}
+
+.yl-root .steth {
+  width: .92em;
+  height: 1.3em;
+  flex: none;
+  margin-right: -.04em;
+  overflow: visible;
+  transform: translateY(-.06em);
+}
+
+.yl-root .steth .tube {
+  fill: none;
+  stroke: var(--pink);
+  stroke-width: 8.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.yl-root .steth .tube {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 1s cubic-bezier(.6, 0, .2, 1) .15s forwards;
+}
+
+.yl-root .steth .ear {
+  fill: var(--pink);
+  opacity: 0;
+  animation: fade .3s ease .7s forwards;
+}
+
+.yl-root .steth .chest {
+  fill: #fff;
+  stroke: var(--pink);
+  stroke-width: 7;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop .45s cubic-bezier(.3, 1.5, .5, 1) .75s forwards;
+}
+
+.yl-root .lock .steth {
+  animation: breath 1.1s ease-in-out 1.1s;
+}
+
+.yl-root .wm {
+  display: grid;
+  grid-template-columns: 0fr;
+  animation: reveal 1.05s cubic-bezier(.65, 0, .25, 1) 1.45s forwards;
+}
+
+.yl-root .wm > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: .12em 0;
+  margin: -.12em 0;
+  color: var(--pink);
+}
+
+.yl-root .wm .p {
+  color: var(--pink);
+}
+
+.yl-root .wm .g {
+  color: var(--green);
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(.2);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes reveal {
+  to {
+    grid-template-columns: 1fr;
+  }
+}
+
+@keyframes breath {
+  50% {
+    transform: translateY(-.06em) scale(1.06);
+  }
+}
+
+.yl-root .skip {
+  position: absolute;
+  bottom: 28px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 12px;
+  color: #a2a6b3;
+  letter-spacing: .02em;
+}
+
+.yl-root .splash-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* ---------- Login ---------- */
+.yl-root .shell {
+  width: min(1080px, 100%);
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px -30px rgba(20, 22, 28, .22), 0 2px 6px rgba(20, 22, 28, .04);
+}
+
+.yl-root .shell.booting {
+  opacity: 0;
+  transform: translateY(14px) scale(.985);
+}
+
+.yl-root .shell {
+  transition: opacity .7s ease .1s, transform .7s cubic-bezier(.2, .8, .2, 1) .1s;
+}
+
+.yl-root .panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: clamp(20px, 3.5vh, 36px) clamp(24px, 4vw, 44px) clamp(16px, 2.5vh, 26px);
+  background: #fff;
+}
+
+.yl-root .brand {
+  color: var(--pink);
+  display: flex;
+  align-items: center;
+  font-family: var(--font-poppins), sans-serif;
+  font-weight: 700;
+  font-size: clamp(22px, 3.2vh, 28px);
+  line-height: 1;
+  letter-spacing: -.03em;
+  padding-top: clamp(4px, 1vh, 12px);
+}
+
+.yl-root .brand .steth {
+  transform: translateY(-.04em);
+}
+
+.yl-root .brand .steth * {
+  animation: none !important;
+  opacity: 1 !important;
+  stroke-dashoffset: 0 !important;
+  stroke-dasharray: none !important;
+  transform: none !important;
+}
+
+.yl-root .brand .p {
+  color: var(--pink);
+}
+
+.yl-root .brand .g {
+  color: var(--green);
+}
+
+.yl-root .stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(12px, 2.5vh, 24px) 0;
+  min-height: 0;
+}
+
+.yl-root .view {
+  display: none;
+}
+
+.yl-root .view.active {
+  display: block;
+  animation: in .3s ease;
+}
+
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.yl-root h1 {
+  margin: 0 0 clamp(6px, 1.2vh, 8px);
+  font-family: var(--font-poppins), sans-serif;
+  font-size: clamp(24px, 3.5vh, 28px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.2;
+}
+
+.yl-root .sub {
+  margin: 0 0 clamp(16px, 2.5vh, 24px);
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: clamp(13px, 1.8vh, 14px);
+  line-height: 1.55;
+}
+
+.yl-root .sub b {
+  color: var(--text);
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.yl-root .fld {
+  display: block;
+  position: relative;
+  margin-bottom: clamp(8px, 1.5vh, 12px);
+}
+
+.yl-root .in {
+  width: 100%;
+  height: clamp(44px, 6.2vh, 50px);
+  padding: 0 16px;
+  border-radius: var(--r);
+  border: 1.5px solid transparent;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+  display: block;
+}
+
+.yl-root .in::placeholder {
+  color: #9a9eac;
+}
+
+.yl-root .in:hover {
+  background: #eff0f5;
+}
+
+.yl-root .in:focus {
+  background: #fff;
+  border-color: var(--pink);
+  box-shadow: 0 0 0 4px rgba(255, 79, 139, .16);
+}
+
+.yl-root .fld .in {
+  padding-right: 48px;
+}
+
+.yl-root .eye {
+  position: absolute;
+  right: 6px;
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #8a8fa0;
+  cursor: pointer;
+}
+
+.yl-root .eye:hover,
+.yl-root .eye.on {
+  color: var(--pink-d);
+}
+
+.yl-root .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 12px;
+  margin: clamp(2px, 0.5vh, 4px) 0 clamp(10px, 1.8vh, 16px);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.yl-root .chk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.yl-root .chk input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.yl-root .lnk {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pink-d);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.yl-root .lnk:hover {
+  text-decoration: underline;
+}
+
+.yl-root .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: clamp(14px, 2.5vh, 22px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-root .back:hover {
+  color: var(--text);
+}
+
+.yl-root .btn {
+  position: relative;
+  width: 100%;
+  height: clamp(44px, 6.2vh, 50px);
+  border: 0;
+  border-radius: var(--r);
+  background: var(--green-d);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform .15s, box-shadow .2s, background .2s;
+}
+
+.yl-root .btn:hover {
+  background: #08694d;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -12px rgba(10, 125, 92, .7);
+}
+
+.yl-root .btn.load {
+  color: transparent;
+  pointer-events: none;
+}
+
+.yl-root .btn.load::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.yl-root .btn:focus-visible,
+.yl-root .lnk:focus-visible,
+.yl-root .eye:focus-visible,
+.yl-root .back:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+
+.yl-root .msg {
+  min-height: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--danger);
+}
+
+.yl-root .msg.ok {
+  color: var(--ok);
+}
+
+.yl-root .msg:not(:empty) {
+  margin: 0 0 12px;
+}
+
+.yl-root .fld:last-of-type {
+  margin-bottom: 12px;
+}
+
+.yl-root .note {
+  margin: clamp(10px, 1.8vh, 18px) 0 0;
+  text-align: center;
+  font-size: clamp(11.5px, 1.6vh, 12.5px);
+  color: var(--muted);
+}
+
+.yl-root .foot {
+  text-align: center;
+  font-size: clamp(10.5px, 1.4vh, 11.5px);
+  color: #8a8fa0;
+  padding-bottom: clamp(4px, 1vh, 12px);
+}
+
+.yl-root .otp {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: clamp(6px, 1vh, 8px);
+  margin-bottom: clamp(8px, 1.5vh, 12px);
+}
+
+.yl-root .otp .in {
+  height: clamp(48px, 6.5vh, 56px);
+  padding: 0;
+  text-align: center;
+  font-size: clamp(18px, 2.5vh, 22px);
+  font-weight: 700;
+  min-width: 0;
+}
+
+.yl-root .resend {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: clamp(1px, 0.3vh, 2px) 0 clamp(12px, 2vh, 18px);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.yl-root .lnk:disabled {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+.yl-root .meter {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: clamp(1px, 0.3vh, 2px) 0 clamp(6px, 1vh, 8px);
+}
+
+.yl-root .meter i {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+  transition: background .2s;
+}
+
+.yl-root .meter i.on {
+  background: var(--pink);
+}
+
+.yl-root .meter.good i.on {
+  background: var(--green);
+}
+
+.yl-root .hint {
+  margin: 0 0 clamp(10px, 1.5vh, 14px);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.yl-root .okmark {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border: 1.5px solid var(--green);
+  border-radius: 50%;
+  background: var(--green-50);
+  color: var(--green-d);
+  box-shadow: 0 10px 30px -10px rgba(16, 162, 117, .45);
+}
+
+.yl-root .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.yl-root .stage:has(#v-done.active) {
+  justify-content: center;
+}
+
+.yl-root .center {
+  text-align: center;
+}
+
+.yl-root .center .okmark {
+  margin: 0 auto clamp(12px, 2vh, 20px);
+}
+
+.yl-root .center .sub {
+  margin: 0 auto clamp(16px, 2.5vh, 24px);
+}
+
+.yl-root .center .btn {
+  display: block;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+/* ---------- Art panel ---------- */
+.yl-root .art {
+  position: relative;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background: radial-gradient(520px 420px at 75% 15%, rgba(255, 79, 139, .2), transparent 65%), radial-gradient(560px 520px at 15% 95%, rgba(16, 162, 117, .24), transparent 65%), linear-gradient(160deg, #fff7fa, #effbf6);
+}
+
+.yl-root .art > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.yl-root .float {
+  animation: float 9s ease-in-out infinite;
+}
+
+@keyframes float {
+  50% {
+    transform: translate(8px, -14px);
+  }
+}
+
+.yl-root .ecgline {
+  fill: none;
+  stroke: var(--pink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.yl-root .ecgline.draw {
+  stroke-dasharray: 1;
+  animation: edraw 6s ease-in-out infinite;
+}
+
+@keyframes edraw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  55%,
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.yl-root .cap {
+  position: absolute;
+  left: clamp(16px, 3vw, 24px);
+  right: clamp(16px, 3vw, 24px);
+  bottom: clamp(12px, 2.5vh, 24px);
+  padding: clamp(10px, 1.8vh, 16px) clamp(12px, 2vw, 18px);
+  border: 1px solid rgba(255, 255, 255, .9);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px -16px rgba(20, 22, 28, .25);
+}
+
+.yl-root .cap p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+  max-width: 34ch;
+  color: var(--text);
+}
+
+.yl-root .ecg {
+  display: block;
+  width: 100%;
+  height: 26px;
+}
+
+.yl-root .ecg polyline {
+  fill: none;
+  stroke: var(--pink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 260;
+  animation: ecg 3.2s ease-in-out infinite;
+}
+
+@keyframes ecg {
+  from {
+    stroke-dashoffset: 260;
+  }
+  60%,
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-height: 700px) {
+  .yl-root .brand {
+    font-size: clamp(20px, 3.2vh, 24px);
+    padding-top: clamp(2px, 0.5vh, 8px);
+  }
+  .yl-root .stage {
+    padding: clamp(8px, 1.5vh, 16px) 0;
+  }
+  .yl-root h1 {
+    font-size: clamp(22px, 3.2vh, 26px);
+    margin-bottom: clamp(4px, 0.8vh, 6px);
+  }
+  .yl-root .sub {
+    font-size: clamp(12px, 1.6vh, 13px);
+    margin-bottom: clamp(10px, 1.8vh, 16px);
+  }
+  .yl-root .fld {
+    margin-bottom: clamp(6px, 1vh, 10px);
+  }
+  .yl-root .in {
+    height: clamp(40px, 5.5vh, 46px);
+  }
+  .yl-root .btn {
+    height: clamp(40px, 5.5vh, 46px);
+  }
+  .yl-root .note {
+    margin-top: clamp(6px, 1vh, 12px);
+    font-size: clamp(10.5px, 1.4vh, 11.5px);
+  }
+  .yl-root .foot {
+    font-size: clamp(9.5px, 1.2vh, 10.5px);
+    padding-bottom: clamp(2px, 0.5vh, 8px);
+  }
+  .yl-root .cap {
+    bottom: clamp(8px, 1.5vh, 16px);
+    padding: clamp(8px, 1.2vh, 12px) clamp(10px, 1.5vw, 14px);
+  }
+  .yl-root .cap p {
+    font-size: clamp(12px, 1.6vh, 13px);
+    margin-bottom: 6px;
+  }
+  .yl-root .panel {
+    padding: clamp(16px, 2.5vh, 28px) clamp(20px, 3vw, 36px) clamp(12px, 2vh, 20px);
+  }
+}
+
+@media (max-width: 880px) {
+  .yl-root {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+    padding: clamp(16px, 3vh, 24px);
+  }
+  .yl-root .shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 0;
+  }
+  .yl-root .art {
+    display: none;
+  }
+  .yl-root .panel {
+    padding: clamp(20px, 3.5vh, 28px) clamp(16px, 3vw, 22px) clamp(16px, 2.5vh, 22px);
+  }
+  .yl-root .stage {
+    justify-content: flex-start;
+    padding: clamp(16px, 3vh, 24px) 0 clamp(12px, 2vh, 16px);
+    min-height: 0;
+  }
+  .yl-root .brand {
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .yl-root {
+    padding: clamp(8px, 2vh, 12px);
+  }
+  .yl-root .shell {
+    border-radius: 22px;
+  }
+  .yl-root h1 {
+    font-size: clamp(22px, 3.5vh, 25px);
+  }
+  .yl-root .otp {
+    gap: 6px;
+  }
+  .yl-root .otp .in {
+    height: clamp(44px, 6vh, 50px);
+    font-size: clamp(18px, 2.5vh, 20px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yl-root *,
+  .yl-root *::before,
+  .yl-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .yl-root .steth .tube {
+    stroke-dashoffset: 0;
+  }
+  .yl-root .steth .ear,
+  .yl-root .steth .chest {
+    opacity: 1;
+  }
+  .yl-root .wm {
+    grid-template-columns: 1fr;
+  }
+  .yl-root .float {
+    transform: none;
+  }
+  .yl-root .ecgline.draw {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .yl-root .ecg polyline {
+    stroke-dashoffset: 0;
+  }
+  .yl-root #splash.out {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Font loading via next/font variables */
+.yl-root .font-poppins {
+  font-family: var(--font-poppins), sans-serif;
+}
+
+.yl-root .font-manrope {
+  font-family: var(--font-manrope), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}

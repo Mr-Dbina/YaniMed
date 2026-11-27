@@ -7,9 +7,11 @@ import { Mic, Plus, ArrowUp, ChevronLeft, ChevronRight, Minimize2, Maximize2, X,
 import { Message } from "@/components/chat/message";
 import { PDFViewer, type PDFViewerRef } from "@/components/chat/pdf-viewer";
 import type { ChatMessage, ChatCitation } from "@/lib/types";
-import { ApiError, MAX_PROMPT_LENGTH, requestAnswer } from "@/lib/api";
+import { ApiError, MAX_PROMPT_LENGTH, errorDetails, fetchWithAuth, isRecord, requestAnswer } from "@/lib/api";
 import { requestSubjectAnswer } from "@/lib/backend-api";
 import { loadChatThread, writeChatThread } from "@/lib/chat-storage";
+import { useSettings } from "@/lib/settings-context";
+import { addRecording, formatDuration, generatedTitle } from "@/lib/recent-recordings";
 
 interface ChatConversationProps {
   onAsked?: (prompt: string) => void;
@@ -17,6 +19,7 @@ interface ChatConversationProps {
   subjectId?: string;
   pdfOpen?: boolean;
   onPdfOpenChange?: (open: boolean) => void;
+  onAddPdf?: () => void;
   leftHeader?: React.ReactNode;
 }
 
@@ -34,7 +37,10 @@ function createMessageId(): string {
   return crypto.randomUUID();
 }
 
-export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen = false, onPdfOpenChange, leftHeader }: ChatConversationProps) {
+export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen = false, onPdfOpenChange, onAddPdf, leftHeader }: ChatConversationProps) {
+  const { settings } = useSettings();
+  const voiceEnabled = settings?.yanimedVoice !== false;
+  const dictationEnabled = settings?.enableDictation !== false;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const chatIdRef = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState("");
@@ -48,6 +54,12 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   const [showLatest, setShowLatest] = useState(false);
   const [loadedThreadFor, setLoadedThreadFor] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [voiceState, setVoiceState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingStartedRef = useRef<number>(0);
 
   const [pdfExpanded, setPdfExpanded] = useState(false);
   const [currentPdfPage, setCurrentPdfPage] = useState(1);
@@ -78,6 +90,150 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     setDraft(event.target.value);
     requestAnimationFrame(adjustTextareaHeight);
   }, [adjustTextareaHeight]);
+
+  const persistRecording = useCallback(async (
+    chunks: Blob[],
+    mimeType: string,
+    durationMs: number,
+    transcript: string | null,
+  ) => {
+    try {
+      const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
+      const blob = new File(chunks, `recording.${extension}`, { type: mimeType || "audio/webm" });
+      const now = new Date();
+      await addRecording({
+        id: crypto.randomUUID(),
+        title: generatedTitle(transcript, now),
+        blob,
+        createdAt: now.toISOString(),
+        duration: formatDuration(durationMs),
+        transcript,
+        saved: false,
+      });
+    } catch {
+      // IndexedDB may be unavailable (private mode); dictation still works.
+    }
+  }, []);
+
+  const transcribeAudio = useCallback(async (
+    chunks: Blob[],
+    mimeType: string,
+    durationMs: number,
+  ) => {
+    if (chunks.length === 0) {
+      setVoiceError("No audio captured. Try again.");
+      return;
+    }
+    setVoiceState("transcribing");
+    let transcript: string | null = null;
+    try {
+      const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
+      const file = new File(chunks, `recording.${extension}`, { type: mimeType || "audio/webm" });
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetchWithAuth("/voice/transcribe", { method: "POST", body: form });
+      if (!res.ok) {
+        const { message } = await errorDetails(res);
+        throw new Error(res.status === 503 ? "Voice service is unavailable. Try again shortly." : message);
+      }
+      const body: unknown = await res.json();
+      const text = isRecord(body) && typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) throw new Error("No speech detected. Try again.");
+      transcript = text;
+      setDraft((current) => (current.trim() ? `${current} ${text}` : text));
+      requestAnimationFrame(adjustTextareaHeight);
+    } catch (err) {
+      setVoiceError(err instanceof Error ? err.message : "Could not transcribe audio. Try again.");
+    } finally {
+      await persistRecording(chunks, mimeType, durationMs, transcript);
+      setVoiceState("idle");
+    }
+  }, [adjustTextareaHeight, persistRecording]);
+
+  const stopRecording = useCallback(() => {
+    recorderRef.current?.stop();
+  }, []);
+
+  const startRecording = useCallback(async () => {
+    setVoiceError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError("Voice input is not supported in this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = ["audio/webm", "audio/mp4", "audio/ogg"].find(type => MediaRecorder.isTypeSupported(type)) ?? "";
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        stream.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+        recorderRef.current = null;
+        setVoiceState("idle");
+        setVoiceError("Recording failed. Try again.");
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+        recorderRef.current = null;
+        void transcribeAudio(
+          audioChunksRef.current,
+          recorder.mimeType || mimeType,
+          Date.now() - recordingStartedRef.current,
+        );
+      };
+      recorderRef.current = recorder;
+      recordingStartedRef.current = Date.now();
+      recorder.start();
+      setVoiceState("recording");
+    } catch (err) {
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+      recorderRef.current = null;
+      setVoiceState("idle");
+      const name = err instanceof DOMException ? err.name : "";
+      setVoiceError(
+        name === "NotAllowedError" || name === "SecurityError"
+          ? "Microphone permission denied. Allow mic access and try again."
+          : name === "NotFoundError" || name === "DevicesNotFoundError"
+            ? "No microphone found."
+            : "Could not start recording. Try again.",
+      );
+    }
+  }, [transcribeAudio]);
+
+  const readAloud = useCallback(async (message: ChatMessage) => {
+    if (!voiceEnabled) return;
+    try {
+      const response = await fetchWithAuth("/voice/synthesize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: message.content }),
+      });
+      if (!response.ok) throw new Error("Read aloud unavailable");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch {
+      setVoiceError("Read aloud is unavailable. Try again.");
+    }
+  }, [voiceEnabled]);
+
+  useEffect(() => () => {
+    const recorder = recorderRef.current;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.onerror = null;
+      if (recorder.state !== "inactive") recorder.stop();
+    }
+    streamRef.current?.getTracks().forEach(track => track.stop());
+  }, []);
 
   const send = async (rawPrompt: string, regenerate?: { id: string; prompt: string; assistantId: string }) => {
     const prompt = rawPrompt.trim();
@@ -335,6 +491,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
         <div className="subject-chat__thread">
           {messages.map((message) => (
             <Message key={message.id} id={`msg-${message.id}`} message={message} onCopy={copyMessage}
+              onReadAloud={voiceEnabled ? readAloud : undefined}
               onFeedback={(item, rating) => setMessages(current => current.map(entry => entry.id === item.id ? { ...entry, rating: entry.rating === rating ? null : rating } : entry))}
               onRegenerate={regenerateMessage} actionsDisabled={isPending || Boolean(disabledReason)}
               onCitationClick={handleCitationClick}
@@ -353,14 +510,6 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
       )}
       </div>
 
-      {showLatest && <button type="button" className="subject-chat__latest" onClick={() => {
-        followLatest.current = true;
-        setShowLatest(false);
-        if (viewportRef.current) viewportRef.current.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" });
-      }} aria-label="Scroll to latest message">
-        <ChevronDown size={20} strokeWidth={1.8} aria-hidden="true" />
-      </button>}
-
       {error && (
         <div className="subject-chat__error" role="alert">
           <p>{error}</p>
@@ -374,7 +523,21 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
       )}
 
       <form className={`subject-chat__prompt ${isMultiline ? 'subject-chat__prompt--multiline' : ''}`} onSubmit={handleSubmit}>
-        <button type="button" disabled title="Attachments are not available yet" aria-label="Add attachment" className="subject-chat__icon-btn">
+      {showLatest && <button type="button" className="subject-chat__latest" onClick={() => {
+        followLatest.current = true;
+        setShowLatest(false);
+        if (viewportRef.current) viewportRef.current.scrollTo({ top: viewportRef.current.scrollHeight, behavior: "smooth" });
+      }} aria-label="Scroll to latest message">
+        <ChevronDown size={20} strokeWidth={1.8} aria-hidden="true" />
+      </button>}
+        <button
+          type="button"
+          onClick={onAddPdf}
+          disabled={!onAddPdf}
+          title={onAddPdf ? "Add a PDF" : "Attachments are not available yet"}
+          aria-label="Add a PDF"
+          className="subject-chat__icon-btn"
+        >
           <Plus size={20} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <textarea
@@ -390,9 +553,20 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
           onKeyDown={handleKeyDown}
           rows={1}
         />
-        <button type="button" disabled title="Voice input is not connected" aria-label="Voice input" className="subject-chat__icon-btn">
-          <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        {dictationEnabled ? (
+          <button
+            type="button"
+            disabled={isPending || Boolean(disabledReason) || voiceState === "transcribing"}
+            title={voiceState === "recording" ? "Stop recording" : voiceState === "transcribing" ? "Transcribing audio" : "Voice input"}
+            aria-label={voiceState === "recording" ? "Stop recording" : "Voice input"}
+            className={`subject-chat__icon-btn${voiceState === "recording" ? " subject-chat__icon-btn--recording" : ""}`}
+            onClick={() => { if (voiceState === "recording") stopRecording(); else void startRecording(); }}
+          >
+            {voiceState === "transcribing"
+              ? <Loader2 size={20} strokeWidth={1.75} className="animate-spin" aria-hidden="true" />
+              : <Mic size={20} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        ) : null}
         {draft.trim().length > 0 && (
           <div className="subject-chat__send-wrapper">
             <button
@@ -406,6 +580,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
           </div>
         )}
       </form>
+      {voiceError && <p className="subject-chat__error" role="alert">{voiceError}</p>}
       <p className="subject-chat__disclaimer">YaniMed is AI and can make mistakes.</p>
       {disabledReason && <p id="chat-disabled-reason" className="subject-chat__notice">{disabledReason}</p>}
       </div>

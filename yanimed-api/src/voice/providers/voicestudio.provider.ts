@@ -122,14 +122,17 @@ export class VoiceStudioTtsProvider implements TextToSpeechProvider {
 export class VoiceStudioSttProvider implements SpeechToTextProvider {
   readonly name = 'local' as const;
 
-  async transcribe(file: AudioUpload): Promise<{ text: string }> {
+  async transcribe(file: AudioUpload, speechLanguage?: string): Promise<{ text: string }> {
     const { type, extension } = validateAudio(file);
     const form = new FormData();
     form.set('model', setting('LOCAL_STT_MODEL', 'faster-whisper'));
     form.set('response_format', 'json');
     const prompt = process.env.LOCAL_STT_PROMPT?.trim();
     if (prompt) form.set('prompt', prompt);
-    const language = process.env.LOCAL_STT_LANGUAGE?.trim();
+    const language =
+      speechLanguage && speechLanguage !== 'auto'
+        ? speechLanguage
+        : process.env.LOCAL_STT_LANGUAGE?.trim();
     if (language) form.set('language', language);
     form.set(
       'file',

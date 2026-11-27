@@ -1,4 +1,5 @@
 import type { ChatAnswerResponse, ChatCitation } from "@/lib/types";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 
 export const MAX_PROMPT_LENGTH = 2000;
 const REQUEST_TIMEOUT_MS = 70_000;
@@ -19,6 +20,109 @@ export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhos
   "",
 );
 
+interface CachedGet {
+  status: number;
+  body: string;
+}
+
+const GET_CACHE_KEY = "yanimed:get-cache-v1";
+const getCache = new Map<string, CachedGet>();
+const refreshing = new Set<string>();
+
+export function invalidateGetCache(): void {
+  getCache.clear();
+  refreshing.clear();
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(GET_CACHE_KEY);
+  } catch {
+    // Storage is optional; the in-memory cache still works.
+  }
+}
+
+function loadGetCache(): void {
+  if (typeof window === "undefined" || getCache.size > 0) return;
+  try {
+    const raw = window.sessionStorage.getItem(GET_CACHE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Record<string, CachedGet>;
+    for (const [key, entry] of Object.entries(saved)) {
+      if (typeof entry?.body === "string" && typeof entry?.status === "number") {
+        getCache.set(key, entry);
+      }
+    }
+  } catch {
+    // Ignore a corrupt or unavailable session mirror.
+  }
+}
+
+function saveGetCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(GET_CACHE_KEY, JSON.stringify(Object.fromEntries(getCache)));
+  } catch {
+    // Storage is optional; the in-memory cache still works.
+  }
+}
+
+async function storeGet(key: string, response: Response): Promise<Response> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!response.ok || !contentType.includes("application/json")) return response;
+  const body = await response.text();
+  getCache.set(key, { status: response.status, body });
+  saveGetCache();
+  return new Response(body, { status: response.status, headers: { "Content-Type": contentType } });
+}
+
+function refreshGet(key: string, path: string, init: RequestInit | undefined, headers: Headers): void {
+  if (refreshing.has(key)) return;
+  refreshing.add(key);
+  void fetch(`${API_BASE_URL}${path}`, { ...init, signal: undefined, headers })
+    .then((response) => storeGet(key, response))
+    .catch(() => undefined)
+    .finally(() => { refreshing.delete(key); });
+}
+
+async function getAccessToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const supabase = createSupabaseBrowserClient();
+  const { data: { session } } = await supabase.auth.getSession();
+  return session?.access_token ?? null;
+}
+
+export async function fetchWithAuth(path: string, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method !== "GET") invalidateGetCache();
+  const token = await getAccessToken();
+  const headers = new Headers(init?.headers);
+  const body = init?.body;
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  if (!isFormData) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const key = `${API_BASE_URL}${path}`;
+  if (method === "GET" && typeof window !== "undefined") {
+    loadGetCache();
+    const cached = getCache.get(key);
+    if (cached) {
+      refreshGet(key, path, init, headers);
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  return method === "GET" && typeof window !== "undefined"
+    ? storeGet(key, response)
+    : response;
+}
+
 export async function errorDetails(res: Response): Promise<{ message: string; code?: string }> {
   try {
     const body = (await res.json()) as { message?: string | string[] | { code?: unknown }; code?: unknown };
@@ -35,7 +139,6 @@ export async function errorDetails(res: Response): Promise<{ message: string; co
       ...(code !== undefined ? { code } : {}),
     };
   } catch {
-    // Non-JSON error bodies fall through to the generic status message.
     return { message: `Request failed with status ${res.status}` };
   }
 }
@@ -85,9 +188,8 @@ export async function requestAnswer(
   }, REQUEST_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/chat/answer`, {
+    const res = await fetchWithAuth("/chat/answer", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: prompt.trim() }),
       signal: controller.signal,
     });

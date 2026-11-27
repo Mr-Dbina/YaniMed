@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module.js';
+import * as express from 'express';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -15,6 +16,10 @@ async function bootstrap() {
     .filter(Boolean);
 
   app.enableCors({ origin: origins, credentials: true });
+  
+  const jsonLimit = process.env.JSON_BODY_LIMIT ?? '1mb';
+  app.use(express.json({ limit: jsonLimit }));
+  
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

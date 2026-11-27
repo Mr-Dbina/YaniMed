@@ -25,11 +25,11 @@ interface MessageProps {
 const COPY_FEEDBACK_MS = 1500;
 
 function CopyIcon() {
-  return <img src="/images/Minimal Overlapping Copy Icon.png" alt="" width={14} height={14} className="icon-mono" />;
+  return <img src="/images/Minimal Overlapping Copy Icon.png" alt="" width={18} height={18} className="icon-mono" />;
 }
 
 function PencilIcon() {
-  return <img src="/images/pencil.png" alt="" width={14} height={14} className="icon-mono" />;
+  return <img src="/images/pencil.png" alt="" width={18} height={18} className="icon-mono" />;
 }
 
 function SpeakerIcon() {
@@ -37,8 +37,8 @@ function SpeakerIcon() {
     <img
       src="/images/Minimal Charcoal Speaker Icon.png"
       alt=""
-      width={14}
-      height={14}
+      width={18}
+      height={18}
       className="icon-mono"
     />
   );
@@ -49,8 +49,8 @@ function RefreshIcon() {
     <img
       src="/images/Dark Charcoal Refresh Icon.png"
       alt=""
-      width={14}
-      height={14}
+      width={18}
+      height={18}
       className="icon-mono"
     />
   );
@@ -61,8 +61,8 @@ function ThumbIcon({ direction }: { direction: "up" | "down" }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width={14}
-      height={14}
+      width={18}
+      height={18}
       fill="none"
       stroke="currentColor"
       strokeWidth={2}
@@ -333,13 +333,13 @@ export function Message({
   if (onFeedback) {
     assistantActions.push({
       id: "good",
-      label: "Like response (saved for this session)",
+      label: "Like response",
       icon: <ThumbIcon direction="up" />,
       active: message.rating === 1,
       onClick: () => onFeedback(message, 1),
     });
     assistantActions.push({
-      id: "bad", label: "Dislike response (saved for this session)",
+      id: "bad", label: "Dislike response",
       icon: <ThumbIcon direction="down" />, active: message.rating === -1,
       onClick: () => onFeedback(message, -1),
     });
@@ -414,7 +414,7 @@ export function Message({
                 }
               }}
               aria-label="Edit message"
-              className="w-full resize-none rounded-lg border border-border bg-card px-3 py-2 font-[inherit] text-foreground outline-none focus-visible:border-foreground/40"
+              className="w-full resize-none rounded-lg border border-border bg-card px-3 py-2 font-[inherit] text-foreground outline-none focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-[#db2777]"
               rows={2}
             />
             {editControls}
