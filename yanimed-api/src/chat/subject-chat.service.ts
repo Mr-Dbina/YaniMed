@@ -383,7 +383,7 @@ export class SubjectChatService {
     const rows = await this.prisma.$queryRaw<Array<{ exists: boolean }>>`
       SELECT EXISTS (
         SELECT 1 FROM "DocumentPage"
-        WHERE "documentId" = ${documentId}::uuid AND "pageNumber" = ${pageNumber}
+        WHERE "documentId" = ${documentId}::text AND "pageNumber" = ${pageNumber}
       ) AS "exists"
     `;
     return rows[0]?.exists === true;

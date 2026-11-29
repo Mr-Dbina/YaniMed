@@ -10,6 +10,17 @@ export interface DocumentStatus {
   status: "QUEUED" | "PROCESSING" | "READY" | "FAILED";
 }
 
+export function documentFileUrl(documentId: string): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/file`;
+}
+
+export async function fetchDocumentFile(
+  documentId: string,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  return fetcher(documentFileUrl(documentId), { credentials: "same-origin" });
+}
+
 export class DuplicatePdfError extends Error {
   constructor(
     readonly scope: string,

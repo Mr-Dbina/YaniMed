@@ -341,21 +341,10 @@ export function DashboardScreen() {
                           · {formatManilaShortDate(test.completedAt)}
                         </span>
                       </span>
-                      <span className="flex flex-wrap items-center gap-3">
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular ${
-                            info ? info.badge : "bg-[hsl(var(--muted))] text-[hsl(var(--foreground))]"
-                          }`}
-                        >
-                          {Math.round(test.percent)}%{info ? ` · ${info.text}` : ""}
-                        </span>
-                        <Link
-                          href="/mock-test"
-                          aria-label={`View answers for ${test.subjectName}`}
-                          className="whitespace-nowrap text-[13px] text-[hsl(var(--primary))] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--ring))]"
-                        >
-                          View answers 
-                        </Link>
+                      <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular ${
+                        info ? info.badge : "bg-[hsl(var(--muted))] text-[hsl(var(--foreground))]"
+                      }`}>
+                        {Math.round(test.percent)}%{info ? ` · ${info.text}` : ""}
                       </span>
                     </li>
                   );

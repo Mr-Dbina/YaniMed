@@ -88,7 +88,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   );
 
   return (
-    <div className={`app${!children && chatSubject && isChatSubject(chatSubject) ? " app--chat" : ""}`}>
+    <div className={`app${!children && chatSubject && isChatSubject(chatSubject) ? " app--chat" : ""}${collapsed ? " app--sidebar-collapsed" : ""}`}>
       {collapsed && <button type="button" className="sidebar-open" aria-label="Open sidebar" onClick={toggleSidebar}><PanelLeft size={20} aria-hidden="true" /></button>}
       <Sidebar
         subjects={subjects}
@@ -100,7 +100,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         onDeleteSubject={handleDeleteSubject}
       />
 
-      <main className="app__main">
+      <main className="app__main" data-sidebar-collapsed={collapsed ? "true" : "false"}>
         {storageError && <p role="alert" className="storage-error">{storageError} {!hydrated && <button type="button" onClick={() => void hydrate()}>Retry loading</button>}</p>}
         {children ?? (!hydrated ? (
           <p role="status">Loading saved subjects…</p>

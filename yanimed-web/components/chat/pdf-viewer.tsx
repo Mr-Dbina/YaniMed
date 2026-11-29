@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback, useImperativeHandle, forwardR
 import { ChevronLeft, ChevronRight, Minimize2, Maximize2, X, Loader2, AlertCircle, RefreshCw, Minus, Plus } from "lucide-react";
 import type { ChatCitation } from "@/lib/types";
 import * as pdfjsLib from "pdfjs-dist";
-import { fetchWithAuth } from "@/lib/api";
+import { fetchDocumentFile } from "@/lib/documents";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -190,7 +190,7 @@ export const PDFViewer = forwardRef<PDFViewerRef, PDFViewerProps>(({
 
   const fetchPdfDoc = useCallback(async (docId: string) => {
     try {
-      const response = await fetchWithAuth(`/api/documents/${docId}/file`);
+      const response = await fetchDocumentFile(docId);
       if (!response.ok) {
         if (response.status === 404) {
           return false;

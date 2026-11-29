@@ -513,6 +513,25 @@ describe('SubjectChatService', () => {
     expect(systemPrompt).toContain('Write each source identifier with plain ASCII square brackets exactly like [S1]; never use other bracket characters or symbols around it.');
   });
 
+  it('P1 casts the document id to text in the pageExists raw query', async () => {
+    const prisma = makePrisma();
+    const retrieval = {
+      retrieve: vi.fn().mockResolvedValue({
+        hasReadyDocuments: true,
+        matches: [{ chunkId: 'chunk-1', documentId: 'doc-1', documentTitle: 'doc.pdf', pageNumber: 3, content: 'passage', extractionMethod: 'TEXT' }],
+      }),
+    };
+    const omniroute = { complete: vi.fn().mockResolvedValue({ content: 'Answer [S1].', model: 'm' }), getRequestedModel: () => 'primary' };
+    const service = new SubjectChatService(prisma as never, omniroute as never, retrieval as never);
+    await service.answer({ subjectId: 'subject-1', prompt: 'question P1' });
+    const [strings, documentId, pageNumber] = prisma.$queryRaw.mock.calls[0];
+    const sql = (strings as unknown as string[]).join('?');
+    expect(sql).toContain('"documentId" = ?::text');
+    expect(sql).not.toContain('::uuid');
+    expect(documentId).toBe('doc-1');
+    expect(pageNumber).toBe(3);
+  });
+
   it('E1 maps a daily embedding quota failure to HTTP 503 with a stable body', async () => {
     const prisma = makePrisma();
     const retrieval = {

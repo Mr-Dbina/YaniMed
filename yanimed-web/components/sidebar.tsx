@@ -1,31 +1,35 @@
 ﻿"use client";
 
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { SettingsMenu } from "@/components/settings/settings-menu";
-import { loadChatThread, loadAllChatThreads } from "@/lib/chat-storage";
+import { loadSessions, patchSession, deleteSessionById, recentsForSubject, sessionTitle, type ChatSession } from "@/lib/chat-storage";
 import { useAuth } from "@/lib/supabase/auth-provider";
 import {
+  Book,
+  Check,
   ChevronDown,
-  ChevronRight,
   LogOut,
   MessageSquare,
   Moon,
   PanelLeft,
+  Pencil,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
 import type { Subject } from "@/lib/types";
 import { isMockTestEnabled } from "@/lib/mock-test-flag";
 import { getNavItems } from "@/lib/navigation";
 import { useI18n } from "@/lib/i18n";
-
-const RECENTS_OPEN_KEY = "yanimed:recents-open";
 
 const subscribeMounted = () => () => {};
 
@@ -58,6 +62,13 @@ interface SearchChatItem {
   lastMessageTime: number;
 }
 
+function subjectKeyFor(subjects: Subject[], session: ChatSession): string {
+  const subject = subjects.find((item) =>
+    item.backendSubjectId === session.subjectId || item.id === session.subjectId,
+  );
+  return subject?.backendSubjectId ?? subject?.id ?? session.subjectId;
+}
+
 export function Sidebar({
   currentSubject,
   onAddSubject,
@@ -74,18 +85,24 @@ export function Sidebar({
   const toggle = useSidebarStore((state) => state.toggle);
   const mounted = useSyncExternalStore(subscribeMounted, () => true, () => false);
 
-  const [prompts, setPrompts] = useState<{ id: string; content: string }[]>([]);
-  const [isRecentsOpen, setIsRecentsOpen] = useState<boolean>(() => {
-    try {
-      const stored = localStorage.getItem(RECENTS_OPEN_KEY);
-      if (stored !== null) return stored === "true";
-    } catch {
-      // localStorage unavailable
-    }
-    return true;
-  });
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; top: number; right: number } | null>(null);
+  const [recentsFilter, setRecentsFilter] = useState<"all" | "pinned">("all");
+  const [isRecentsFilterOpen, setIsRecentsFilterOpen] = useState(false);
+  const [recentsFilterAnchor, setRecentsFilterAnchor] = useState<{ top: number; left: number } | null>(null);
+  const [renamingSession, setRenamingSession] = useState<ChatSession | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
+  const [isNewSessionOpen, setIsNewSessionOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const currentKey = currentSubject?.backendSubjectId ?? currentSubject?.id ?? null;
+  const previousSubjectKey = useRef(currentKey);
+  if (previousSubjectKey.current !== currentKey) {
+    previousSubjectKey.current = currentKey;
+    setRecentsFilter("all");
+    setIsRecentsFilterOpen(false);
+  }
   const [searchQuery, setSearchQuery] = useState("");
   const [searchChats, setSearchChats] = useState<SearchChatItem[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -101,87 +118,151 @@ export function Sidebar({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && isSearchOpen) {
+      if (event.key !== "Escape") return;
+      if (isRecentsFilterOpen) setIsRecentsFilterOpen(false);
+      else if (menu) setMenu(null);
+      else if (renamingSession) setRenamingSession(null);
+      else if (isNewSessionOpen) setIsNewSessionOpen(false);
+      else if (isSearchOpen) {
         setIsSearchOpen(false);
         setSearchQuery("");
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isSearchOpen]);
+  }, [isRecentsFilterOpen, menu, renamingSession, isNewSessionOpen, isSearchOpen]);
 
   useEffect(() => {
-    if (isSearchOpen) {
-      searchInputRef.current?.focus();
-      void loadAllChatThreads().then((threads) => {
-        const items: SearchChatItem[] = threads
-          .filter((thread) => thread.messages.length > 0)
-          .map((thread) => {
-            const subject = subjects.find((s) => s.backendSubjectId === thread.subjectId || s.id === thread.subjectId);
-            const userMessages = thread.messages.filter((m) => m.role === "user");
-            const lastUserMessage = userMessages[userMessages.length - 1];
-            const lastMessageIndex = thread.messages.findIndex((m) => m.id === lastUserMessage?.id);
-            return {
-              subjectId: thread.subjectId,
-              subjectName: subject?.name ?? "Unknown Subject",
-              lastMessage: lastUserMessage?.content ?? "",
-              lastMessageTime: lastMessageIndex >= 0 ? lastMessageIndex : Date.now(),
-            };
-          })
-          .sort((a, b) => b.lastMessageTime - a.lastMessageTime);
-        setSearchChats(items);
-      });
-    }
-  }, [isSearchOpen, subjects]);
-
-  const toggleRecents = () => {
-    setIsRecentsOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(RECENTS_OPEN_KEY, String(next));
-      } catch {
-        // localStorage unavailable
+    if (!menu) return undefined;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as Element).closest?.("[data-session-menu], [data-session-more]")) {
+        setMenu(null);
       }
-      return next;
-    });
-  };
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menu]);
 
   useEffect(() => {
-    if (!currentSubject) return undefined;
-    const key = currentSubject.backendSubjectId ?? currentSubject.id;
+    if (!isRecentsFilterOpen) return undefined;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as Element).closest?.("[data-recents-filter]")) {
+        setIsRecentsFilterOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [isRecentsFilterOpen]);
+
+  useEffect(() => {
+    const sync = () => {
+      const id = new URLSearchParams(window.location.search).get("session");
+      queueMicrotask(() => setActiveSessionId(id));
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    window.addEventListener("yanimed:chat-changed", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("yanimed:chat-changed", sync);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
     let cancelled = false;
-
-    void loadChatThread(key)
-      .then((thread) => {
-        if (cancelled) return;
-        if (!thread) {
-          setPrompts([]);
-          return;
-        }
-        const userPrompts = thread.messages
-          .filter((message) => message.role === "user")
-          .map((message) => ({ id: message.id, content: message.content }));
-        userPrompts.reverse();
-        setPrompts(userPrompts);
-      })
-      .catch(() => {
-        if (!cancelled) setPrompts([]);
-      });
-
+    const refresh = () => {
+      void loadSessions()
+        .then((items) => {
+          if (!cancelled) setSessions(items);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("yanimed:chat-changed", refresh);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("yanimed:chat-changed", refresh);
     };
-  }, [currentSubject, currentSubject?.lastMessage]);
+  }, []);
 
-  const displayedPrompts = currentSubject ? prompts : [];
+  useEffect(() => {
+    if (!isSearchOpen) return undefined;
+    searchInputRef.current?.focus();
+    void loadSessions().then((items) => {
+      const bySession = items.map((session) => {
+        const subject = subjects.find((s) => s.backendSubjectId === session.subjectId || s.id === session.subjectId);
+        const lastUserMessage = [...session.messages].reverse().find((m) => m.role === "user");
+        return {
+          subjectId: session.subjectId,
+          subjectName: subject?.name ?? "Unknown Subject",
+          lastMessage: lastUserMessage?.content ?? "",
+          lastMessageTime: session.updatedAt,
+        };
+      });
+      const seen = new Set<string>();
+      const itemsForSearch: SearchChatItem[] = bySession
+        .filter((item) => {
+          if (seen.has(item.lastMessage + item.subjectId)) return false;
+          seen.add(item.lastMessage + item.subjectId);
+          return true;
+        })
+        .sort((a, b) => b.lastMessageTime - a.lastMessageTime);
+      setSearchChats(itemsForSearch);
+    }).catch(() => setSearchChats([]));
+    return undefined;
+  }, [isSearchOpen, subjects]);
 
-  const handlePromptClick = (messageId: string) => {
-    const target = document.getElementById(`msg-${messageId}`);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+  const confirmNewSession = () => {
+    setIsNewSessionOpen(false);
+    if (/^\/subjects\/[^/]+$/.test(pathname)) {
+      router.replace(pathname, { scroll: false });
+      window.dispatchEvent(new Event("yanimed:chat-changed"));
+      if (window.matchMedia("(max-width: 1023px)").matches) {
+        useSidebarStore.setState({ isCollapsed: true });
+      }
+    } else {
+      router.push("/subjects");
     }
-    if (window.matchMedia("(max-width: 767px)").matches) {
+  };
+
+  const isSubjectPage = /^\/subjects\/[^/]+$/.test(pathname);
+  const sortedSessions = isSubjectPage
+    ? recentsForSubject(
+        sessions,
+        [currentKey, currentSubject?.id].filter((key): key is string => Boolean(key)),
+        recentsFilter === "pinned",
+      )
+    : [];
+
+  const refreshSessions = () => {
+    void loadSessions().then(setSessions).catch(() => undefined);
+  };
+
+  const handleSessionClick = (session: ChatSession) => {
+    const key = subjectKeyFor(subjects, session);
+    const subject = subjects.find((item) => item.id === key || item.backendSubjectId === key);
+    if (subject) onSelectSubject(subject.id);
+    router.push(`/subjects/${key}?session=${session.id}`);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
       useSidebarStore.setState({ isCollapsed: true });
+    }
+  };
+
+  const commitRename = async (session: ChatSession) => {
+    const title = renameValue.trim() || sessionTitle(session.messages);
+    setRenamingSession(null);
+    await patchSession(session.id, { title }).catch(() => undefined);
+    refreshSessions();
+  };
+
+  const handleDelete = async (session: ChatSession) => {
+    setMenu(null);
+    await deleteSessionById(session.id).catch(() => undefined);
+    refreshSessions();
+    if (activeSessionId === session.id || (currentKey === session.subjectId && !activeSessionId)) {
+      router.replace(`/subjects/${subjectKeyFor(subjects, session)}`);
     }
   };
 
@@ -243,40 +324,106 @@ export function Sidebar({
           })}
         </nav>
 
-        {currentSubject && (
-          <div className="sidebar__recents">
-            <div className="sidebar__recents-header">
-              <button
-                type="button"
-                className="sidebar__recents-toggle"
-                aria-expanded={isRecentsOpen}
-                onClick={toggleRecents}
-              >
-                <span className="sidebar__recents-label">{t("Recents")}</span>
-                {isRecentsOpen ? (
-                  <ChevronDown size={15} strokeWidth={1.8} aria-hidden="true" />
-                ) : (
-                  <ChevronRight size={15} strokeWidth={1.8} aria-hidden="true" />
-                )}
-              </button>
-            </div>
+        {isSubjectPage && (
+        <div className="sidebar__recents">
+          <div className="sidebar__recents-header">
+            <button
+              type="button"
+              data-recents-filter
+              className="sidebar__recents-filter-trigger"
+              aria-haspopup="menu"
+              aria-expanded={isRecentsFilterOpen}
+              onClick={(event) => {
+                if (isRecentsFilterOpen) {
+                  setIsRecentsFilterOpen(false);
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                setRecentsFilterAnchor({ top: rect.bottom + 4, left: rect.left });
+                setIsRecentsFilterOpen(true);
+              }}
+            >
+              <span className="sidebar__recents-label">
+                {recentsFilter === "pinned" ? t("Pinned") : t("Recents")}
+              </span>
+              <ChevronDown
+                size={14}
+                strokeWidth={1.8}
+                className={`sidebar__recents-chevron${isRecentsFilterOpen ? " sidebar__recents-chevron--open" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              className="sidebar__recents-add"
+              aria-label="New session"
+              title="New session"
+              onClick={(event) => {
+                event.stopPropagation();
+                setIsNewSessionOpen(true);
+              }}
+            >
+              <Plus size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
 
-            {isRecentsOpen && displayedPrompts.length > 0 && (
+          {sortedSessions.length > 0 && (
               <div className="sidebar__recents-list" role="list">
-                {displayedPrompts.map((prompt) => (
-                  <button
-                    key={prompt.id}
-                    type="button"
-                    className="sidebar__recents-item"
-                    title={prompt.content}
-                    onClick={() => handlePromptClick(prompt.id)}
-                  >
-                    <span className="sidebar__recents-text">{prompt.content}</span>
-                  </button>
-                ))}
+                {sortedSessions.map((session) => {
+                  const isActive = activeSessionId === session.id ||
+                    (!activeSessionId && currentKey === session.subjectId);
+                  return (
+                    <div
+                      key={session.id}
+                      className={`sidebar__session${isActive ? " sidebar__session--active" : ""}`}
+                      role="listitem"
+                    >
+                      <div className="sidebar__session-row">
+                        <button
+                          type="button"
+                          className="sidebar__session-open"
+                          title={session.title}
+                          onClick={() => handleSessionClick(session)}
+                        >
+                          <Book size={16} strokeWidth={1.7} className="sidebar__session-icon" aria-hidden="true" />
+                          {session.pinned && <Pin size={12} strokeWidth={2} className="sidebar__session-pin" aria-label="Pinned" />}
+                          <span className="sidebar__recents-text">{session.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-session-more
+                          className="sidebar__session-action sidebar__session-more"
+                          aria-label="Chat options"
+                          aria-haspopup="menu"
+                          aria-expanded={menu?.id === session.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            event.preventDefault();
+                            if (menu?.id === session.id) {
+                              setMenu(null);
+                              return;
+                            }
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setMenu({ id: session.id, top: rect.bottom + 4, right: window.innerWidth - rect.right });
+                          }}
+                        >
+                          <svg viewBox="0 0 24 24" width="16" height={16} fill="currentColor" aria-hidden="true">
+                            <circle cx="12" cy="5" r="1.8" />
+                            <circle cx="12" cy="12" r="1.8" />
+                            <circle cx="12" cy="19" r="1.8" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
-          </div>
+
+            {recentsFilter === "pinned" && sortedSessions.length === 0 && (
+              <div className="sidebar__recents-empty">{t("No pinned sessions")}</div>
+            )}
+        </div>
         )}
       </div>
 
@@ -325,6 +472,156 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+
+      {mounted && isRecentsFilterOpen && recentsFilterAnchor && createPortal(
+        <div
+          data-recents-filter
+          role="menu"
+          aria-label="Filter sessions"
+          className="sidebar__filter-menu sidebar__filter-menu--portal"
+          style={{ top: recentsFilterAnchor.top, left: recentsFilterAnchor.left }}
+        >
+          {(["all", "pinned"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={recentsFilter === value}
+              className="sidebar__filter-menu-item"
+              onClick={() => {
+                setRecentsFilter(value);
+                setIsRecentsFilterOpen(false);
+              }}
+            >
+              {value === "all" ? t("All") : t("Pinned")}
+              {recentsFilter === value && <Check size={14} strokeWidth={2} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
+
+      {mounted && menu && (() => {
+        const session = sessions.find((item) => item.id === menu.id);
+        if (!session) return null;
+        return createPortal(
+          <div
+            data-session-menu
+            role="menu"
+            aria-label="Chat options"
+            className="sidebar__session-menu sidebar__session-menu--portal"
+            style={{ top: menu.top, right: menu.right }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar__session-menu-item"
+              onClick={() => {
+                setMenu(null);
+                void patchSession(session.id, { pinned: !session.pinned }).then(refreshSessions);
+              }}
+            >
+              {session.pinned ? <PinOff size={15} strokeWidth={1.8} aria-hidden="true" /> : <Pin size={15} strokeWidth={1.8} aria-hidden="true" />}
+              {session.pinned ? "Unpin" : "Pin"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar__session-menu-item"
+              onClick={() => {
+                setMenu(null);
+                setRenameValue(session.title);
+                setRenamingSession(session);
+              }}
+            >
+              <Pencil size={15} strokeWidth={1.8} aria-hidden="true" />
+              Rename
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar__session-menu-item sidebar__session-menu-item--danger"
+              onClick={() => void handleDelete(session)}
+            >
+              <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
+              Delete
+            </button>
+          </div>,
+          document.body,
+        );
+      })()}
+
+      {mounted && renamingSession && (
+        <div
+          className="new-session-modal__overlay"
+          onClick={() => setRenamingSession(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rename chat"
+        >
+          <div className="new-session-modal" onClick={(event) => event.stopPropagation()}>
+            <h2 className="new-session-modal__title">Rename chat</h2>
+            <input
+              className="sidebar__session-rename-input sidebar__session-rename-input--modal"
+              value={renameValue}
+              autoFocus
+              aria-label="Session title"
+              onChange={(event) => setRenameValue(event.target.value)}
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void commitRename(renamingSession);
+                if (event.key === "Escape") setRenamingSession(null);
+              }}
+            />
+            <div className="new-session-modal__actions">
+              <button
+                type="button"
+                className="new-session-modal__cancel"
+                onClick={() => setRenamingSession(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="new-session-modal__confirm"
+                onClick={() => void commitRename(renamingSession)}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isNewSessionOpen && (
+        <div
+          className="new-session-modal__overlay"
+          onClick={() => setIsNewSessionOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Start a new session"
+        >
+          <div className="new-session-modal" onClick={(event) => event.stopPropagation()}>
+            <h2 className="new-session-modal__title">New session?</h2>
+            <p className="new-session-modal__text">
+              This clears the current chat and starts a fresh Ask YaniMed session.
+            </p>
+            <div className="new-session-modal__actions">
+              <button
+                type="button"
+                className="new-session-modal__cancel"
+                onClick={() => setIsNewSessionOpen(false)}
+                autoFocus
+              >
+                Cancel
+              </button>
+              <button type="button" className="new-session-modal__confirm" onClick={confirmNewSession}>
+                New session
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isSearchOpen && (
         <div

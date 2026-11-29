@@ -107,7 +107,10 @@ export default function AppearanceSettingsPage() {
       <div className="setting-card">
         <div className="setting-row">
           <div className="setting-row__text">
-            <span className="setting-row__label">Mode</span>
+            <span className="setting-row__label">Color mode</span>
+            <span className="setting-row__description">
+              Use light or dark colors, or follow your system setting
+            </span>
           </div>
           <div className="setting-row__control">
             <ModePreviewSelector value={resolvedMode} onChange={setTheme} />

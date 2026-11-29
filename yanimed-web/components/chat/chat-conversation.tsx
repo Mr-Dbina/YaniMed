@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { FormEvent } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Mic, Plus, ArrowUp, ChevronLeft, ChevronRight, Minimize2, Maximize2, X, BookOpen, Loader2, ChevronDown } from "lucide-react";
 import { Message } from "@/components/chat/message";
 import { PDFViewer, type PDFViewerRef } from "@/components/chat/pdf-viewer";
 import type { ChatMessage, ChatCitation } from "@/lib/types";
 import { ApiError, MAX_PROMPT_LENGTH, errorDetails, fetchWithAuth, isRecord, requestAnswer } from "@/lib/api";
 import { requestSubjectAnswer } from "@/lib/backend-api";
-import { loadChatThread, writeChatThread } from "@/lib/chat-storage";
+import { loadSessions, saveSession, sessionTitle, type ChatSession } from "@/lib/chat-storage";
 import { useSettings } from "@/lib/settings-context";
 import { addRecording, formatDuration, generatedTitle } from "@/lib/recent-recordings";
 
@@ -20,7 +21,6 @@ interface ChatConversationProps {
   pdfOpen?: boolean;
   onPdfOpenChange?: (open: boolean) => void;
   onAddPdf?: () => void;
-  leftHeader?: React.ReactNode;
 }
 
 function subjectChatError(err: unknown): string {
@@ -37,12 +37,19 @@ function createMessageId(): string {
   return crypto.randomUUID();
 }
 
-export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen = false, onPdfOpenChange, onAddPdf, leftHeader }: ChatConversationProps) {
+export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen = false, onPdfOpenChange, onAddPdf }: ChatConversationProps) {
   const { settings } = useSettings();
   const voiceEnabled = settings?.yanimedVoice !== false;
   const dictationEnabled = settings?.enableDictation !== false;
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const requestedSessionId = searchParams.get("session");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const chatIdRef = useRef<string | undefined>(undefined);
+  const sessionIdRef = useRef<string | null>(null);
+  const loadedSessionIdRef = useRef<string | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +82,21 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     onPdfOpenChange?.(open);
   }, [onPdfOpenChange]);
 
+  const closePdf = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (viewport && savedScrollTopRef.current !== null) {
+      requestAnimationFrame(() => {
+        viewport.scrollTop = savedScrollTopRef.current!;
+      });
+    }
+    savedScrollTopRef.current = null;
+    onPdfOpenChange?.(false);
+    setPdfExpanded(false);
+    setActiveCitationIndex(0);
+    setPdfCitations([]);
+    setDocumentId(null);
+  }, [onPdfOpenChange]);
+
   const canSend = draft.trim().length > 0 && !isPending && !disabledReason;
 
   const adjustTextareaHeight = useCallback(() => {
@@ -90,6 +112,11 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     setDraft(event.target.value);
     requestAnimationFrame(adjustTextareaHeight);
   }, [adjustTextareaHeight]);
+
+  const handleTextareaPaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (event.clipboardData.files.length === 0) return;
+    event.preventDefault();
+  }, []);
 
   const persistRecording = useCallback(async (
     chunks: Blob[],
@@ -246,6 +273,13 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
 
     const retryMessage = regenerate ?? (failedMessage?.prompt === prompt ? failedMessage : null);
     const userMessageId = retryMessage?.id ?? createMessageId();
+    if (!sessionIdRef.current) {
+      sessionIdRef.current = createMessageId();
+      loadedSessionIdRef.current = sessionIdRef.current;
+      setActiveSessionId(sessionIdRef.current);
+      closePdf();
+      router.replace(`${pathname}?session=${sessionIdRef.current}`, { scroll: false });
+    }
     if (!retryMessage) setMessages((current) => [
       ...current,
       { id: userMessageId, role: "user", content: prompt },
@@ -282,19 +316,6 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
       setMessages(current => retryMessage?.assistantId
         ? current.map(message => message.id === retryMessage.assistantId ? assistant : message)
         : [...current, assistant]);
-      
-      if (result.citations && result.citations.length > 0) {
-        setPdfCitations(result.citations);
-        setActiveCitationIndex(0);
-        setPdfOpen(true);
-        setPdfExpanded(false);
-        if (result.citations[0].documentId) {
-          setDocumentId(result.citations[0].documentId);
-        }
-        if (result.citations[0].page) {
-          setCurrentPdfPage(result.citations[0].page);
-        }
-      }
     } catch (err) {
       if (controller.signal.aborted) return;
       setFailedMessage({ id: userMessageId, prompt, assistantId: retryMessage?.assistantId });
@@ -321,28 +342,94 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   }, [canSend, draft, send]);
 
   useEffect(() => {
-    if (!subjectId) return undefined;
+    window.dispatchEvent(new Event("yanimed:chat-changed"));
+  }, [requestedSessionId]);
+
+  useEffect(() => {
+    if (!subjectId) {
+      sessionIdRef.current = null;
+      loadedSessionIdRef.current = null;
+      chatIdRef.current = undefined;
+      queueMicrotask(() => {
+        setActiveSessionId(null);
+        setMessages([]);
+        setLoadedThreadFor(null);
+      });
+      return undefined;
+    }
     let cancelled = false;
-    void loadChatThread(subjectId)
-      .then((thread) => {
-        if (cancelled || !thread) return;
-        chatIdRef.current = chatIdRef.current ?? thread.chatId;
-        setMessages((current) => (current.length === 0 ? thread.messages : current));
+    if (requestedSessionId && requestedSessionId === sessionIdRef.current &&
+        loadedSessionIdRef.current === requestedSessionId) {
+      return undefined;
+    }
+    queueMicrotask(() => setLoadedThreadFor(null));
+    if (!requestedSessionId) {
+      sessionIdRef.current = null;
+      loadedSessionIdRef.current = null;
+      chatIdRef.current = undefined;
+      queueMicrotask(() => {
+        if (cancelled) return;
+        closePdf();
+        setActiveSessionId(null);
+        setMessages([]);
+        setLoadedThreadFor(subjectId);
+      });
+      return () => { cancelled = true; };
+    }
+    void loadSessions(subjectId)
+      .then((sessions) => {
+        if (cancelled) return;
+        closePdf();
+        const session = sessions.find((item) => item.id === requestedSessionId);
+        if (!session) {
+          sessionIdRef.current = null;
+          loadedSessionIdRef.current = null;
+          setActiveSessionId(null);
+          setMessages([]);
+          chatIdRef.current = undefined;
+          return;
+        }
+        sessionIdRef.current = session.id;
+        loadedSessionIdRef.current = session.id;
+        setActiveSessionId(session.id);
+        chatIdRef.current = session.chatId;
+        setMessages(session.messages);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (cancelled) return;
+        sessionIdRef.current = null;
+        loadedSessionIdRef.current = null;
+        setActiveSessionId(null);
+        setMessages([]);
+      })
       .finally(() => {
         if (!cancelled) setLoadedThreadFor(subjectId);
       });
     return () => {
       cancelled = true;
     };
-  }, [subjectId]);
+  }, [subjectId, requestedSessionId, closePdf]);
 
   useEffect(() => {
-    if (!subjectId || loadedThreadFor !== subjectId) return;
-    void writeChatThread({ subjectId, chatId: chatIdRef.current, messages }).catch(
-      () => undefined,
-    );
+    if (!subjectId || loadedThreadFor !== subjectId || !sessionIdRef.current || messages.length === 0) return;
+    const id = sessionIdRef.current;
+    void loadSessions(subjectId)
+      .then((sessions) => {
+        const existing = sessions.find((item) => item.id === id);
+        const session: ChatSession = {
+          id,
+          subjectId,
+          ...(chatIdRef.current ? { chatId: chatIdRef.current } : {}),
+          title: existing?.title ?? sessionTitle(messages),
+          messages,
+          pinned: existing?.pinned ?? false,
+          updatedAt: Date.now(),
+        };
+        return saveSession(session).then(() => {
+          window.dispatchEvent(new Event("yanimed:chat-changed"));
+        });
+      })
+      .catch(() => undefined);
   }, [subjectId, loadedThreadFor, messages]);
 
   useEffect(() => {
@@ -396,18 +483,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   };
 
   const handleClosePdf = () => {
-    const viewport = viewportRef.current;
-    if (viewport && savedScrollTopRef.current !== null) {
-      requestAnimationFrame(() => {
-        viewport.scrollTop = savedScrollTopRef.current!;
-      });
-    }
-    savedScrollTopRef.current = null;
-    setPdfOpen(false);
-    setPdfExpanded(false);
-    setActiveCitationIndex(0);
-    setPdfCitations([]);
-    setDocumentId(null);
+    closePdf();
   };
 
   const handleToggleExpand = () => {
@@ -457,15 +533,13 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   const hasThread = messages.length > 0;
 
   return (
-    <div className={`subject-chat${hasThread ? " subject-chat--thread" : ""} ${pdfOpen ? " pdf-open" : ""} ${pdfExpanded ? " pdf-expanded" : ""}`}>
+    <div className={`subject-chat${hasThread ? " subject-chat--thread" : ""} ${pdfOpen ? " pdf-open" : ""} ${pdfExpanded ? " pdf-expanded" : ""}`} data-session-id={activeSessionId ?? undefined}>
       {(!subjectId || disabledReason) && (
         <p className="subject-chat__notice text-sm text-muted-foreground" role="note">
           {disabledReason ? "PDF not indexed · chat unavailable" : "Development preview · ungrounded · not for studying"}
         </p>
       )}
       <div className="subject-chat__left">
-        {leftHeader && <div className="subject-chat__left-header">{leftHeader}</div>}
-        {!leftHeader && !pdfOpen && <div className="subject-chat__left-header" style={{ padding: 0, border: 0 }} />}
         <div className="subject-chat__viewport" ref={viewportRef} onScroll={(event) => {
         const element = event.currentTarget;
         const isAtBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
@@ -550,6 +624,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
           maxLength={MAX_PROMPT_LENGTH}
           disabled={isPending || Boolean(disabledReason)}
           onChange={handleTextareaChange}
+          onPaste={handleTextareaPaste}
           onKeyDown={handleKeyDown}
           rows={1}
         />

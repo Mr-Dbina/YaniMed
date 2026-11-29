@@ -275,7 +275,6 @@ export function SubjectDetail({
               if (open) setIsMenuOpen(false);
             }}
             onAddPdf={backendSubjectId ? handleAddPdf : undefined}
-            leftHeader={null}
           />
         </>
       ) : (
