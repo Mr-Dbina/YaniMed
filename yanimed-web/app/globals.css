@@ -636,7 +636,8 @@ html.dark .icon-mono {
   color: inherit;
 }
 
-.subject-chat__message:target {
+.subject-chat__message:target,
+.subject-chat__message--highlight {
   animation: subject-chat-highlight 1.4s ease-out;
 }
 
@@ -3872,7 +3873,7 @@ html.dark .empty-state__button img {
 .subject-detail__menu-dropdown {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  right: 16px;
   z-index: 11;
   min-width: 200px;
   border: 1px solid hsl(var(--border));

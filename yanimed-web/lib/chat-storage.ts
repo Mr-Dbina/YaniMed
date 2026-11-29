@@ -43,6 +43,33 @@ export interface ChatSession {
   updatedAt: number;
 }
 
+export interface ChatSearchHit {
+  subjectId: string;
+  sessionId: string;
+  messageId: string;
+  role: ChatMessage["role"];
+  content: string;
+  updatedAt: number;
+}
+
+export function searchMessages(sessions: ChatSession[], query: string): ChatSearchHit[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  return sessions.flatMap((session) =>
+    session.messages
+      .filter((message) => message.role === "user" || message.role === "assistant")
+      .filter((message) => message.content.toLowerCase().includes(needle))
+      .map((message) => ({
+        subjectId: session.subjectId,
+        sessionId: session.id,
+        messageId: message.id,
+        role: message.role,
+        content: message.content,
+        updatedAt: session.updatedAt,
+      })),
+  ).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export function sessionTitle(messages: ChatMessage[]): string {
   const first = messages.find((message) => message.role === "user");
   if (!first) return "New chat";

@@ -5,6 +5,7 @@ import {
   isEmptySession,
   recentsForSubject,
   resolveActiveSession,
+  searchMessages,
   sessionTitle,
   sortSessions,
   userPrompts,
@@ -128,5 +129,32 @@ describe("session-grouped chat storage", () => {
     expect(patched[0].pinned).toBe(true);
     expect(patched[1].title).toBe("What is dosage?");
     expect(patched[1].pinned).toBe(false);
+  });
+
+  it("indexes individual messages with subject, session and message ids", () => {
+    const sessions = [
+      session({
+        id: "session-1",
+        subjectId: "subject-1",
+        updatedAt: 100,
+        messages: [
+          message("msg-1", "What is dosage?"),
+          message("msg-2", "Take one tablet daily.", "assistant"),
+        ],
+      }),
+      session({
+        id: "session-2",
+        subjectId: "subject-2",
+        updatedAt: 200,
+        messages: [message("msg-3", "Dosage for children?")],
+      }),
+    ];
+    const hits = searchMessages(sessions, "dosage");
+    expect(hits.map((hit) => [hit.subjectId, hit.sessionId, hit.messageId])).toEqual([
+      ["subject-2", "session-2", "msg-3"],
+      ["subject-1", "session-1", "msg-1"],
+    ]);
+    expect(hits.map((hit) => hit.role)).toEqual(["user", "user"]);
+    expect(searchMessages(sessions, "   ")).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { SettingsMenu } from "@/components/settings/settings-menu";
-import { loadSessions, patchSession, deleteSessionById, recentsForSubject, sessionTitle, type ChatSession } from "@/lib/chat-storage";
+import { loadSessions, patchSession, deleteSessionById, recentsForSubject, searchMessages, sessionTitle, type ChatSearchHit, type ChatSession } from "@/lib/chat-storage";
 import { useAuth } from "@/lib/supabase/auth-provider";
 import {
   Book,
@@ -55,11 +55,8 @@ interface SidebarProps {
   onDeleteSubject?: (id: string) => void;
 }
 
-interface SearchChatItem {
-  subjectId: string;
+interface SearchChatItem extends ChatSearchHit {
   subjectName: string;
-  lastMessage: string;
-  lastMessageTime: number;
 }
 
 function subjectKeyFor(subjects: Subject[], session: ChatSession): string {
@@ -191,28 +188,27 @@ export function Sidebar({
     if (!isSearchOpen) return undefined;
     searchInputRef.current?.focus();
     void loadSessions().then((items) => {
-      const bySession = items.map((session) => {
-        const subject = subjects.find((s) => s.backendSubjectId === session.subjectId || s.id === session.subjectId);
-        const lastUserMessage = [...session.messages].reverse().find((m) => m.role === "user");
-        return {
-          subjectId: session.subjectId,
-          subjectName: subject?.name ?? "Unknown Subject",
-          lastMessage: lastUserMessage?.content ?? "",
-          lastMessageTime: session.updatedAt,
-        };
-      });
-      const seen = new Set<string>();
-      const itemsForSearch: SearchChatItem[] = bySession
-        .filter((item) => {
-          if (seen.has(item.lastMessage + item.subjectId)) return false;
-          seen.add(item.lastMessage + item.subjectId);
-          return true;
-        })
-        .sort((a, b) => b.lastMessageTime - a.lastMessageTime);
+      const subjectNameFor = (subjectId: string) => {
+        const subject = subjects.find((s) => s.backendSubjectId === subjectId || s.id === subjectId);
+        return subject?.name ?? "Unknown Subject";
+      };
+      const hits = searchQuery.trim()
+        ? searchMessages(items, searchQuery)
+        : items.flatMap((session) => session.messages.slice(-1).map((message) => ({
+            subjectId: session.subjectId,
+            sessionId: session.id,
+            messageId: message.id,
+            role: message.role,
+            content: message.content,
+            updatedAt: session.updatedAt,
+          })));
+      const itemsForSearch: SearchChatItem[] = hits
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map((hit) => ({ ...hit, subjectName: subjectNameFor(hit.subjectId) }));
       setSearchChats(itemsForSearch);
     }).catch(() => setSearchChats([]));
     return undefined;
-  }, [isSearchOpen, subjects]);
+  }, [isSearchOpen, searchQuery, subjects]);
 
   const confirmNewSession = () => {
     setIsNewSessionOpen(false);
@@ -667,10 +663,10 @@ export function Sidebar({
                 {searchQuery ? "Results" : "Recent"}
               </div>
               {(() => {
-                const filtered = searchChats.filter((chat) =>
-                  chat.subjectName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  chat.lastMessage.toLowerCase().includes(searchQuery.toLowerCase())
-                );
+                 const filtered = searchChats.filter((chat) =>
+                   chat.subjectName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                   chat.content.toLowerCase().includes(searchQuery.toLowerCase())
+                 );
                 if (filtered.length === 0) {
                   return (
                     <div className="search-modal__empty" key="empty">
@@ -682,25 +678,35 @@ export function Sidebar({
                   <div className="search-modal__list" role="list" key="list">
                     {filtered.map((chat) => (
                       <button
-                        key={chat.subjectId}
+                        key={`${chat.sessionId}:${chat.messageId}`}
                         type="button"
                         className="search-modal__item"
                         onClick={() => {
-                          const subject = subjects.find((s) => s.backendSubjectId === chat.subjectId || s.id === chat.subjectId);
-                          if (subject) {
-                            onSelectSubject(subject.id);
-                            setIsSearchOpen(false);
-                            setSearchQuery("");
+                          const session = sessions.find((item) => item.id === chat.sessionId);
+                          const key = session ? subjectKeyFor(subjects, session) : chat.subjectId;
+                          const subject = subjects.find((s) => s.backendSubjectId === key || s.id === key);
+                          const href = `/subjects/${key}?session=${chat.sessionId}&message=${chat.messageId}`;
+                          setIsSearchOpen(false);
+                          setSearchQuery("");
+                          if (subject) onSelectSubject(subject.id);
+                          if (pathname === `/subjects/${key}`) {
+                            router.replace(href, { scroll: false });
+                            window.dispatchEvent(new Event("yanimed:chat-changed"));
+                          } else {
+                            router.push(href);
+                          }
+                          if (window.matchMedia("(max-width: 1023px)").matches) {
+                            useSidebarStore.setState({ isCollapsed: true });
                           }
                         }}
                       >
                         <MessageSquare size={18} strokeWidth={1.75} className="search-modal__item-icon" aria-hidden="true" />
                         <div className="search-modal__item-content">
                           <span className="search-modal__item-title">{chat.subjectName}</span>
-                          <span className="search-modal__item-preview">{chat.lastMessage}</span>
+                          <span className="search-modal__item-preview">{chat.content}</span>
                         </div>
                         <span className="search-modal__item-time">
-                          {formatRelativeTime(chat.lastMessageTime)}
+                          {formatRelativeTime(chat.updatedAt)}
                         </span>
                       </button>
                     ))}

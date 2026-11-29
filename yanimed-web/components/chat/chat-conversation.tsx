@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { FormEvent } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Mic, Plus, ArrowUp, ChevronLeft, ChevronRight, Minimize2, Maximize2, X, BookOpen, Loader2, ChevronDown } from "lucide-react";
+import { Mic, Plus, ArrowUp, ChevronDown, Loader2 } from "lucide-react";
 import { Message } from "@/components/chat/message";
 import { PDFViewer, type PDFViewerRef } from "@/components/chat/pdf-viewer";
 import type { ChatMessage, ChatCitation } from "@/lib/types";
@@ -21,6 +21,43 @@ interface ChatConversationProps {
   pdfOpen?: boolean;
   onPdfOpenChange?: (open: boolean) => void;
   onAddPdf?: () => void;
+}
+
+interface SpeechRecognitionResultEventLike {
+  resultIndex: number;
+  results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionResultEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function speechRecognitionCtor(): SpeechRecognitionCtor | null {
+  const scope = window as typeof window & {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
+}
+
+function stripMarkdownForSpeech(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\[(?:S)?\d+\]/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>|\s*[-*+]\s+|\s*\d+\.\s+)\s*/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/[*_~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function subjectChatError(err: unknown): string {
@@ -45,6 +82,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedSessionId = searchParams.get("session");
+  const requestedMessageId = searchParams.get("message");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const chatIdRef = useRef<string | undefined>(undefined);
   const sessionIdRef = useRef<string | null>(null);
@@ -77,6 +115,11 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   const pdfContainerRef = useRef<PDFViewerRef>(null);
   const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
   const savedScrollTopRef = useRef<number | null>(null);
+  const citationAnchorRef = useRef<HTMLElement | null>(null);
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const speechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalTranscriptRef = useRef("");
 
   const setPdfOpen = useCallback((open: boolean) => {
     onPdfOpenChange?.(open);
@@ -84,12 +127,24 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
 
   const closePdf = useCallback(() => {
     const viewport = viewportRef.current;
-    if (viewport && savedScrollTopRef.current !== null) {
+    const anchor = citationAnchorRef.current;
+    const anchorTop = anchor && viewport
+      ? anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+      : null;
+    const savedScrollTop = savedScrollTopRef.current;
+    if (viewport && savedScrollTop !== null) {
       requestAnimationFrame(() => {
-        viewport.scrollTop = savedScrollTopRef.current!;
+        const restored = savedScrollTop;
+        if (anchorTop !== null && anchor) {
+          const nowTop = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+          viewport.scrollTop = restored + (nowTop - anchorTop);
+        } else {
+          viewport.scrollTop = restored;
+        }
       });
     }
     savedScrollTopRef.current = null;
+    citationAnchorRef.current = null;
     onPdfOpenChange?.(false);
     setPdfExpanded(false);
     setActiveCitationIndex(0);
@@ -142,6 +197,60 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     }
   }, []);
 
+  const stopDictation = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
+    recorderRef.current?.stop();
+  }, []);
+
+  const startRecognition = useCallback(() => {
+    const Ctor = speechRecognitionCtor();
+    if (!Ctor) return false;
+    setVoiceError(null);
+    const recognition = new Ctor();
+    recognition.lang = "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    finalTranscriptRef.current = draft.trim();
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        if (result.isFinal) finalTranscriptRef.current += `${result[0].transcript} `;
+        else interim += result[0].transcript;
+      }
+      const combined = `${finalTranscriptRef.current}${interim}`.trim();
+      setDraft(combined);
+      requestAnimationFrame(adjustTextareaHeight);
+    };
+    recognition.onerror = (event) => {
+      recognitionRef.current = null;
+      setVoiceState("idle");
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setVoiceError("Microphone permission denied. Allow mic access and try again.");
+      } else if (event.error === "no-speech") {
+        setVoiceError("No speech detected. Try again.");
+      } else {
+        setVoiceError("Voice input is unavailable in this browser.");
+      }
+    };
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setVoiceState("idle");
+    };
+    try {
+      recognition.start();
+      recognitionRef.current = recognition;
+      setVoiceState("recording");
+      return true;
+    } catch {
+      recognitionRef.current = null;
+      return false;
+    }
+  }, [adjustTextareaHeight, draft]);
+
   const transcribeAudio = useCallback(async (
     chunks: Blob[],
     mimeType: string,
@@ -170,18 +279,17 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
       setDraft((current) => (current.trim() ? `${current} ${text}` : text));
       requestAnimationFrame(adjustTextareaHeight);
     } catch (err) {
-      setVoiceError(err instanceof Error ? err.message : "Could not transcribe audio. Try again.");
+      if (!startRecognition()) {
+        setVoiceError(err instanceof Error ? err.message : "Could not transcribe audio. Try again.");
+      }
     } finally {
       await persistRecording(chunks, mimeType, durationMs, transcript);
       setVoiceState("idle");
     }
-  }, [adjustTextareaHeight, persistRecording]);
-
-  const stopRecording = useCallback(() => {
-    recorderRef.current?.stop();
-  }, []);
+  }, [adjustTextareaHeight, persistRecording, startRecognition]);
 
   const startRecording = useCallback(async () => {
+    if (startRecognition()) return;
     setVoiceError(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setVoiceError("Voice input is not supported in this browser.");
@@ -231,10 +339,40 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
             : "Could not start recording. Try again.",
       );
     }
-  }, [transcribeAudio]);
+  }, [startRecognition, transcribeAudio]);
+
+  const stopSpeaking = useCallback(() => {
+    speechAudioRef.current?.pause();
+    speechAudioRef.current = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    setSpeakingMessageId(null);
+  }, []);
 
   const readAloud = useCallback(async (message: ChatMessage) => {
     if (!voiceEnabled) return;
+    if (speakingMessageId === message.id) {
+      stopSpeaking();
+      return;
+    }
+    stopSpeaking();
+    setSpeakingMessageId(message.id);
+    setVoiceError(null);
+    const finished = () => setSpeakingMessageId((current) => current === message.id ? null : current);
+    const speakWithBrowser = () => {
+      if (!("speechSynthesis" in window)) {
+        finished();
+        setVoiceError("Read aloud is unavailable in this browser.");
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(stripMarkdownForSpeech(message.content));
+      utterance.lang = "en-US";
+      utterance.onend = finished;
+      utterance.onerror = () => {
+        finished();
+        setVoiceError("Read aloud is unavailable. Check the browser voice settings.");
+      };
+      window.speechSynthesis.speak(utterance);
+    };
     try {
       const response = await fetchWithAuth("/voice/synthesize", {
         method: "POST",
@@ -245,14 +383,19 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-      audio.onended = () => URL.revokeObjectURL(url);
+      speechAudioRef.current = audio;
+      audio.onended = () => { URL.revokeObjectURL(url); finished(); };
+      audio.onerror = () => { URL.revokeObjectURL(url); speakWithBrowser(); };
       await audio.play();
     } catch {
-      setVoiceError("Read aloud is unavailable. Try again.");
+      speakWithBrowser();
     }
-  }, [voiceEnabled]);
+  }, [stopSpeaking, speakingMessageId, voiceEnabled]);
 
   useEffect(() => () => {
+    recognitionRef.current?.stop();
+    if (speechAudioRef.current) speechAudioRef.current.pause();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     const recorder = recorderRef.current;
     if (recorder) {
       recorder.onstop = null;
@@ -447,6 +590,23 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     if (viewport && followLatest.current) viewport.scrollTop = viewport.scrollHeight;
   }, [messages, isPending, error]);
 
+  useEffect(() => {
+    if (!requestedMessageId || loadedThreadFor !== subjectId || messages.length === 0) return;
+    const viewport = viewportRef.current;
+    const target = viewport?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(requestedMessageId)}"]`);
+    if (!viewport || !target) return;
+    followLatest.current = false;
+    setShowLatest(true);
+    const delta = target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    viewport.scrollTo({
+      top: viewport.scrollTop + delta - viewport.clientHeight / 2 + target.clientHeight / 2,
+      behavior: "smooth",
+    });
+    target.classList.add("subject-chat__message--highlight");
+    const timer = window.setTimeout(() => target.classList.remove("subject-chat__message--highlight"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [requestedMessageId, loadedThreadFor, subjectId, messages]);
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSend) return;
@@ -474,6 +634,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     } else {
       setDocumentId(null);
     }
+    citationAnchorRef.current = (document.activeElement?.closest(".subject-chat__message") ?? null) as HTMLElement | null;
     if (!pdfOpen) {
       const viewport = viewportRef.current;
       if (viewport) savedScrollTopRef.current = viewport.scrollTop;
@@ -566,6 +727,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
           {messages.map((message) => (
             <Message key={message.id} id={`msg-${message.id}`} message={message} onCopy={copyMessage}
               onReadAloud={voiceEnabled ? readAloud : undefined}
+              speaking={speakingMessageId === message.id}
               onFeedback={(item, rating) => setMessages(current => current.map(entry => entry.id === item.id ? { ...entry, rating: entry.rating === rating ? null : rating } : entry))}
               onRegenerate={regenerateMessage} actionsDisabled={isPending || Boolean(disabledReason)}
               onCitationClick={handleCitationClick}
@@ -632,10 +794,10 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
           <button
             type="button"
             disabled={isPending || Boolean(disabledReason) || voiceState === "transcribing"}
-            title={voiceState === "recording" ? "Stop recording" : voiceState === "transcribing" ? "Transcribing audio" : "Voice input"}
-            aria-label={voiceState === "recording" ? "Stop recording" : "Voice input"}
+            title={voiceState === "recording" ? "Stop dictation" : voiceState === "transcribing" ? "Transcribing audio" : "Voice input"}
+            aria-label={voiceState === "recording" ? "Stop dictation" : "Voice input"}
             className={`subject-chat__icon-btn${voiceState === "recording" ? " subject-chat__icon-btn--recording" : ""}`}
-            onClick={() => { if (voiceState === "recording") stopRecording(); else void startRecording(); }}
+            onClick={() => { if (voiceState === "recording") stopDictation(); else void startRecording(); }}
           >
             {voiceState === "transcribing"
               ? <Loader2 size={20} strokeWidth={1.75} className="animate-spin" aria-hidden="true" />

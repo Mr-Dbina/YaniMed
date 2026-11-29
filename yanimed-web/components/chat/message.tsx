@@ -6,7 +6,7 @@ import type { MessageAction } from "@/components/chat/message-actions";
 import type { ChatMessage, ChatCitation } from "@/lib/types";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Check, Copy, Pencil, RotateCw, Square, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
 
 interface MessageProps {
   id?: string;
@@ -15,6 +15,7 @@ interface MessageProps {
   onEdit?: (message: ChatMessage, content: string) => void;
   onFeedback?: (message: ChatMessage, rating: 1 | -1) => void;
   onReadAloud?: (message: ChatMessage) => void;
+  speaking?: boolean;
   onRegenerate?: (message: ChatMessage) => void;
   actionsDisabled?: boolean;
   onCitationClick?: (citation: ChatCitation, index: number, citations?: ChatCitation[]) => void;
@@ -24,57 +25,15 @@ interface MessageProps {
 
 const COPY_FEEDBACK_MS = 1500;
 
-function CopyIcon() {
-  return <img src="/images/Minimal Overlapping Copy Icon.png" alt="" width={18} height={18} className="icon-mono" />;
-}
+const ICON_SIZE = 16;
+const ICON_STROKE = 1.75;
+const iconProps = { size: ICON_SIZE, strokeWidth: ICON_STROKE, "aria-hidden": true } as const;
 
-function PencilIcon() {
-  return <img src="/images/pencil.png" alt="" width={18} height={18} className="icon-mono" />;
-}
 
-function SpeakerIcon() {
-  return (
-    <img
-      src="/images/Minimal Charcoal Speaker Icon.png"
-      alt=""
-      width={18}
-      height={18}
-      className="icon-mono"
-    />
-  );
-}
 
-function RefreshIcon() {
-  return (
-    <img
-      src="/images/Dark Charcoal Refresh Icon.png"
-      alt=""
-      width={18}
-      height={18}
-      className="icon-mono"
-    />
-  );
-}
 
-function ThumbIcon({ direction }: { direction: "up" | "down" }) {
-  const rotation = direction === "down" ? "rotate-180" : "";
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={18}
-      height={18}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={rotation}
-      aria-hidden="true"
-    >
-      <path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3zM7 10l4.5-7a2 2 0 0 1 3.6 1.6L14.5 9H19a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.6 20H7" />
-    </svg>
-  );
-}
+
+
 
 function useCopyFeedback(onCopy?: () => void | Promise<void>) {
   const [copied, setCopied] = useState(false);
@@ -281,6 +240,7 @@ export function Message({
   onEdit,
   onFeedback,
   onReadAloud,
+  speaking = false,
   onRegenerate,
   actionsDisabled = false,
   onCitationClick,
@@ -305,7 +265,7 @@ export function Message({
   const copyAction: MessageAction = {
     id: "copy",
     label: "Copy",
-    icon: <CopyIcon />,
+    icon: copied ? <Check {...iconProps} /> : <Copy {...iconProps} />,
     onClick: triggerCopy,
     active: copied || copyFailed,
     activeLabel: copyFailed ? "Copy unavailable" : "Copied",
@@ -316,7 +276,7 @@ export function Message({
     userActions.push({
       id: "edit",
       label: "Edit message",
-      icon: <PencilIcon />,
+      icon: <Pencil {...iconProps} />,
       onClick: () => {
         setDraft(message.content);
         setIsEditing(true);
@@ -326,21 +286,24 @@ export function Message({
 
   const assistantActions: MessageAction[] = onCopy ? [copyAction] : [];
   assistantActions.push({
-    id: "read-aloud", label: onReadAloud ? "Read aloud" : "Read aloud unavailable: voice is not connected",
-    icon: <SpeakerIcon />, disabled: !onReadAloud || actionsDisabled,
+    id: "read-aloud",
+    label: speaking ? "Stop reading aloud" : onReadAloud ? "Read aloud" : "Read aloud unavailable: voice is not connected",
+    icon: speaking ? <Square {...iconProps} /> : <Volume2 {...iconProps} />,
+    disabled: !onReadAloud || actionsDisabled,
+    active: speaking,
     onClick: () => onReadAloud?.(message),
   });
   if (onFeedback) {
     assistantActions.push({
       id: "good",
       label: "Like response",
-      icon: <ThumbIcon direction="up" />,
+      icon: <ThumbsUp {...iconProps} />,
       active: message.rating === 1,
       onClick: () => onFeedback(message, 1),
     });
     assistantActions.push({
       id: "bad", label: "Dislike response",
-      icon: <ThumbIcon direction="down" />, active: message.rating === -1,
+      icon: <ThumbsDown {...iconProps} />, active: message.rating === -1,
       onClick: () => onFeedback(message, -1),
     });
   }
@@ -349,7 +312,7 @@ export function Message({
       id: "regenerate",
       label: "Retry response",
       disabled: actionsDisabled,
-      icon: <RefreshIcon />,
+      icon: <RotateCw {...iconProps} />,
       onClick: () => onRegenerate(message),
     });
   }
@@ -395,7 +358,7 @@ export function Message({
   const showCitations = citations.length > 0 && !isUser;
 
   return (
-    <div id={id} className={`subject-chat__message group/message flex flex-col ${isUser ? "items-end" : "items-start"}`}>
+    <div id={id} data-message-id={message.id} className={`subject-chat__message group/message flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       {isUser ? (
         isEditing ? (
           <div className="flex w-full max-w-md flex-col items-end gap-1">
