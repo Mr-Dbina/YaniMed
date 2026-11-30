@@ -1,16 +1,95 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "./types";
 import {
+  CHAT_SESSIONS_UPDATED_EVENT,
+  CHAT_UPDATED_EVENT,
+  clearAllChatSessions,
   hasUserPrompt,
   isEmptySession,
+  loadSessions,
   recentsForSubject,
   resolveActiveSession,
+  saveSession,
   searchMessages,
   sessionTitle,
   sortSessions,
   userPrompts,
   type ChatSession,
 } from "./chat-storage";
+
+function installFakeIndexedDb() {
+  const stores = new Map<string, Map<string, unknown>>([
+    ["threads", new Map()],
+    ["sessions", new Map()],
+  ]);
+  const db = {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    transaction: (names: string[]) => {
+      const tx: {
+        oncomplete?: () => void;
+        onerror?: () => void;
+        onabort?: () => void;
+        objectStore: (name: string) => {
+          clear: () => void;
+          put: (value: { id?: string }) => void;
+          delete: (key: string) => void;
+          getAll: () => { result: unknown[]; transaction: unknown; onsuccess?: () => void };
+        };
+      } = {
+        objectStore: (name: string) => ({
+          clear: () => {
+            stores.get(name)?.clear();
+            queueMicrotask(() => tx.oncomplete?.());
+          },
+          put: (value: { id?: string }) => {
+            stores.get(name)?.set(value.id ?? String(value.id), value);
+            queueMicrotask(() => tx.oncomplete?.());
+          },
+          delete: (key: string) => {
+            stores.get(name)?.delete(key);
+          },
+          getAll: () => {
+            const request = {
+              result: [...(stores.get(name)?.values() ?? [])],
+              transaction: tx,
+              onsuccess: undefined as (() => void) | undefined,
+            };
+            queueMicrotask(() => {
+              request.onsuccess?.();
+              tx.oncomplete?.();
+            });
+            return request;
+          },
+        }),
+      };
+      void names;
+      return tx;
+    },
+    close: () => undefined,
+  };
+  const factory = {
+    open: () => {
+      const request: {
+        result: typeof db;
+        onupgradeneeded?: () => void;
+        onsuccess?: () => void;
+        onerror?: () => void;
+        onblocked?: () => void;
+      } = { result: db };
+      queueMicrotask(() => {
+        request.onupgradeneeded?.();
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  };
+  vi.stubGlobal("indexedDB", factory);
+  return stores;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function message(id: string, content: string, role: "user" | "assistant" = "user"): ChatMessage {
   return { id, role, content };
@@ -156,5 +235,34 @@ describe("session-grouped chat storage", () => {
     ]);
     expect(hits.map((hit) => hit.role)).toEqual(["user", "user"]);
     expect(searchMessages(sessions, "   ")).toEqual([]);
+  });
+
+  it("clears all stored sessions and messages and notifies the sidebar", async () => {
+    const stores = installFakeIndexedDb();
+    const dispatchEvent = vi.fn();
+    const localStorage = {
+      "yanimed:chat-draft": "draft",
+      "yanimed:thread-cache": "cache",
+      "yanimed:active-subject": "keep",
+      getItem: vi.fn(),
+      removeItem: vi.fn((key: string) => { delete localStorage[key as keyof typeof localStorage]; }),
+    };
+    vi.stubGlobal("window", { dispatchEvent, localStorage });
+
+    await saveSession(session({ id: "one", subjectId: "subject-1" }));
+    await saveSession(session({ id: "two", subjectId: "subject-2", title: "Second chat" }));
+    stores.get("threads")?.set("legacy", { subjectId: "subject-3", messages: [] });
+    expect((await loadSessions()).length).toBe(2);
+
+    await clearAllChatSessions();
+
+    expect(await loadSessions()).toEqual([]);
+    expect(stores.get("sessions")?.size).toBe(0);
+    expect(stores.get("threads")?.size).toBe(0);
+    expect(localStorage["yanimed:chat-draft"]).toBeUndefined();
+    expect(localStorage["yanimed:thread-cache"]).toBeUndefined();
+    expect(localStorage["yanimed:active-subject"]).toBe("keep");
+    expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: CHAT_UPDATED_EVENT }));
+    expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: CHAT_SESSIONS_UPDATED_EVENT }));
   });
 });

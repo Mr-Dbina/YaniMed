@@ -144,7 +144,24 @@ export function DashboardScreen() {
     }
   };
 
-  const empty = data !== null && data.totals.testsTaken === 0 && data.study.heatmap.length === 0;
+  const subjectRows = data ? (() => {
+    const rows = [...data.subjects];
+    for (const subject of subjects) {
+      const key = subject.backendSubjectId ?? subject.id;
+      if (rows.some((row) => row.subjectId === key || row.subjectId === subject.id)) continue;
+      rows.push({
+        subjectId: key,
+        name: subject.name,
+        averagePercent: null,
+        label: "NO_DATA",
+      });
+    }
+    return rows.map((row) => ({ ...row, name: mapSubjectName(row.subjectId, row.name) }));
+  })() : [];
+  const scoredSubjects = subjectRows.filter((row) => typeof row.averagePercent === "number");
+  const averageScore = scoredSubjects.length > 0
+    ? `${Math.round(scoredSubjects.reduce((sum, row) => sum + (row.averagePercent ?? 0), 0) / scoredSubjects.length)}%`
+    : "--";
 
   return (
     <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3.5">
@@ -204,20 +221,7 @@ export function DashboardScreen() {
         </div>
       )}
 
-      {data && empty && (
-        <section className={`${panel} flex flex-col items-center gap-2 py-10 text-center`}>
-          <h2 className={cardTitle}>Start your first mock test</h2>
-          <p className={`m-0 ${subtitle}`}>Your progress will appear here after your first test.</p>
-          <Link
-            href="/mock-test"
-            className="mt-1 inline-flex items-center justify-center rounded-lg bg-[hsl(var(--primary))] px-4 py-2 text-[13px] font-semibold text-[hsl(var(--primary-foreground))] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--ring))]"
-          >
-            Start a mock test
-          </Link>
-        </section>
-      )}
-
-      {data && !empty && (
+      {data && (
         <>
           {data.unfinished.length > 0 && (
             <DashboardUnfinishedTests
@@ -232,13 +236,17 @@ export function DashboardScreen() {
             />
           )}
 
-          <section aria-label="Study totals" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <section aria-label="Study totals" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard label="Tests Completed" value={String(data.totals.testsTaken)} />
             <StatCard
-              label="Study streak"
+              label="Average Score"
+              value={data.totals.testsTaken === 0 ? "--" : averageScore}
+            />
+            <StatCard label="Questions Answered" value={String(data.totals.questionsAnswered)} />
+            <StatCard
+              label="Study Streak"
               value={`${data.study.currentStreak} ${data.study.currentStreak === 1 ? "day" : "days"}`}
             />
-            <StatCard label="Tests taken" value={String(data.totals.testsTaken)} />
-            <StatCard label="Questions answered" value={String(data.totals.questionsAnswered)} />
           </section>
 
           <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
@@ -248,18 +256,30 @@ export function DashboardScreen() {
               </h2>
               <p className={`m-0 mt-0.5 ${subtitle}`}>Your current performance across subjects</p>
               <div className="mt-1">
-                {data.subjects.map((subject) => {
+                {subjectRows.map((subject) => {
                   const info = band(subject.label);
                   if (!info) {
                     return (
-                      <div
-                        key={subject.subjectId}
-                        className="mt-3 flex items-center justify-between gap-2"
-                      >
+                      <div key={subject.subjectId} className={subjectGrid}>
                         <span className="min-w-0 truncate text-[13px] text-[hsl(var(--foreground))]">
                           {subject.name}
                         </span>
-                        <span className={subtitle}>No tests yet</span>
+                        <div
+                          className="col-span-3 h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))] sm:col-span-1"
+                          role="progressbar"
+                          aria-label={`${subject.name} accuracy`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={0}
+                        >
+                          <span className="block h-full rounded-full bg-[hsl(var(--muted-foreground))]" style={{ width: "0%" }} />
+                        </div>
+                        <span className="col-start-2 row-start-1 text-right text-[13px] text-[hsl(var(--foreground))] tabular sm:col-start-auto sm:row-start-auto">
+                          0%
+                        </span>
+                        <span className="col-start-3 row-start-1 whitespace-nowrap rounded-md bg-[hsl(var(--muted))] px-1.5 py-0.5 text-center text-[11px] font-medium text-[hsl(var(--muted-foreground))] sm:col-start-auto sm:row-start-auto">
+                          No tests yet
+                        </span>
                       </div>
                     );
                   }
@@ -293,7 +313,7 @@ export function DashboardScreen() {
                     </div>
                   );
                 })}
-                {data.subjects.length === 0 && <p className={`m-0 mt-3 ${subtitle}`}>No subjects yet.</p>}
+                {subjectRows.length === 0 && <p className={`m-0 mt-3 ${subtitle}`}>No subjects yet.</p>}
               </div>
             </section>
 
@@ -349,7 +369,17 @@ export function DashboardScreen() {
                     </li>
                   );
                 })}
-                {data.recentTests.length === 0 && <li className={`mt-3 ${subtitle}`}>No tests yet.</li>}
+                {data.recentTests.length === 0 && (
+                  <li className="mt-3 flex flex-col items-start gap-2">
+                    <span className={subtitle}>No mock tests completed yet</span>
+                    <Link
+                      href="/mock-test"
+                      className="inline-flex items-center justify-center rounded-lg bg-[hsl(var(--primary))] px-4 py-2 text-[13px] font-semibold text-[hsl(var(--primary-foreground))] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--ring))]"
+                    >
+                      Start a mock test
+                    </Link>
+                  </li>
+                )}
               </ul>
             </section>
 

@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { SettingsMenu } from "@/components/settings/settings-menu";
-import { loadSessions, patchSession, deleteSessionById, recentsForSubject, searchMessages, sessionTitle, type ChatSearchHit, type ChatSession } from "@/lib/chat-storage";
+import { CHAT_SESSIONS_UPDATED_EVENT, CHAT_UPDATED_EVENT, loadSessions, patchSession, deleteSessionById, recentsForSubject, searchMessages, sessionTitle, type ChatSearchHit, type ChatSession } from "@/lib/chat-storage";
 import { useAuth } from "@/lib/supabase/auth-provider";
 import {
   Book,
@@ -158,10 +158,12 @@ export function Sidebar({
     };
     sync();
     window.addEventListener("popstate", sync);
-    window.addEventListener("yanimed:chat-changed", sync);
+    window.addEventListener(CHAT_UPDATED_EVENT, sync);
+    window.addEventListener(CHAT_SESSIONS_UPDATED_EVENT, sync);
     return () => {
       window.removeEventListener("popstate", sync);
-      window.removeEventListener("yanimed:chat-changed", sync);
+      window.removeEventListener(CHAT_UPDATED_EVENT, sync);
+      window.removeEventListener(CHAT_SESSIONS_UPDATED_EVENT, sync);
     };
   }, [pathname]);
 
@@ -176,11 +178,13 @@ export function Sidebar({
     };
     refresh();
     window.addEventListener("focus", refresh);
-    window.addEventListener("yanimed:chat-changed", refresh);
+    window.addEventListener(CHAT_UPDATED_EVENT, refresh);
+    window.addEventListener(CHAT_SESSIONS_UPDATED_EVENT, refresh);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("yanimed:chat-changed", refresh);
+      window.removeEventListener(CHAT_UPDATED_EVENT, refresh);
+      window.removeEventListener(CHAT_SESSIONS_UPDATED_EVENT, refresh);
     };
   }, []);
 

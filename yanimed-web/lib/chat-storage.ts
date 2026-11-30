@@ -6,6 +6,9 @@ import type { ChatMessage } from "@/lib/types";
 const DATABASE = "yanimed-chat-threads";
 const LEGACY_STORE = "threads";
 const SESSION_STORE = "sessions";
+export const CHAT_UPDATED_EVENT = "yanimed:chat-changed";
+export const CHAT_SESSIONS_UPDATED_EVENT = "yanimed:sessions-updated";
+const CHAT_LOCAL_STORAGE_PREFIXES = ["yanimed:chat", "yanimed:thread"];
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -282,4 +285,26 @@ export async function loadAllChatThreads(): Promise<ChatThread[]> {
     ...(session.chatId ? { chatId: session.chatId } : {}),
     messages: session.messages,
   }));
+}
+
+export async function clearAllChatSessions(): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction([SESSION_STORE, LEGACY_STORE], "readwrite");
+  tx.objectStore(SESSION_STORE).clear();
+  tx.objectStore(LEGACY_STORE).clear();
+  await transactionDone(tx, db, "Could not clear the saved chats.");
+
+  try {
+    const keys = Object.keys(window.localStorage);
+    for (const key of keys) {
+      if (CHAT_LOCAL_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // localStorage can be blocked; IndexedDB is the authoritative store.
+  }
+
+  window.dispatchEvent(new Event(CHAT_UPDATED_EVENT));
+  window.dispatchEvent(new Event(CHAT_SESSIONS_UPDATED_EVENT));
 }

@@ -1390,6 +1390,26 @@ html.dark .icon-mono {
   margin-top: 12px;
 }
 
+.setting-danger-button {
+  border: 1px solid hsl(var(--border));
+  border-radius: 9999px;
+  background: hsl(var(--card));
+  padding: 7px 14px;
+  font-family: inherit;
+  font-size: 15px;
+  color: hsl(var(--destructive));
+  cursor: pointer;
+}
+
+.setting-danger-button:hover {
+  background: hsl(var(--muted));
+}
+
+.setting-danger-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .setting-row {
   display: flex;
   align-items: flex-start;
