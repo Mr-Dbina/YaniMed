@@ -40,5 +40,5 @@ Plain variables:
   fresh; a failed restore is retried every 60 s and blocks pushes until then.
 - Push runs only when the data hash changed and never uploads an empty data dir.
 - SQLite databases are copied with the sqlite3 backup API; `-wal`, `-shm`,
-  lock files and HF cache dirs are excluded.
+  lock files, `logs/`, `*.log` and HF cache dirs are excluded.
 - On SIGTERM the entrypoint attempts one final push before exit.

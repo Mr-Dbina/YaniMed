@@ -24,8 +24,8 @@ STATE = Path("/tmp/omniroute.sync.state")
 LAST = Path("/tmp/omniroute.sync.hash")
 
 SQLITE_EXT = {".db", ".sqlite", ".sqlite3", ".db3"}
-SKIP_PARTS = {".cache", ".locks", ".git", "node_modules"}
-SKIP_SUFFIXES = ("-wal", "-shm", "-journal", ".lock", ".locks", ".tmp")
+SKIP_PARTS = {".cache", ".locks", ".git", "logs", "node_modules"}
+SKIP_SUFFIXES = ("-wal", "-shm", "-journal", ".lock", ".locks", ".tmp", ".log")
 
 
 def log(msg):
