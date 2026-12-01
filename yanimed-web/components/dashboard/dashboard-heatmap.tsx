@@ -13,16 +13,17 @@ const TIMEZONE = "Asia/Manila";
 
 const CELL = 12;
 const GAP = 3;
-const LABEL_W = 36;
+const LABEL_W = 24;
 const MONTH_H = 18;
 const RX = 3;
+const RIGHT_PAD = 12;
 
 const MONTH_ABBR = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_LABELS = ["M", "T", "W", "TH", "F", "S", "SU"];
 
 function levelOpacity(count: number): number | null {
   if (count <= 0) return null;
@@ -85,10 +86,10 @@ export function DashboardHeatmap({ days, generatedAt }: DashboardHeatmapProps) {
   const mondayIndex = (today.getUTCDay() + 6) % 7;
   const lastWeekMonday = addDays(todayKey, -mondayIndex);
 
-  // weeks = clamp(floor((W - LABEL_W + GAP) / (CELL + GAP)), 12, 53)
+  // weeks = clamp(floor((W - LABEL_W - RIGHT_PAD + GAP) / (CELL + GAP)), 12, 53)
   const maxWeeks = 53;
   const minWeeks = 12;
-  const rawWeeks = Math.floor((containerWidth - LABEL_W + GAP) / (CELL + GAP));
+  const rawWeeks = Math.floor((containerWidth - LABEL_W - RIGHT_PAD + GAP) / (CELL + GAP));
   const weeks = Math.min(maxWeeks, Math.max(minWeeks, rawWeeks));
 
   const totalDays = weeks * 7;
@@ -137,7 +138,7 @@ export function DashboardHeatmap({ days, generatedAt }: DashboardHeatmapProps) {
 
   const gridW = weeks * CELL + (weeks - 1) * GAP;
   const gridH = 7 * CELL + 6 * GAP;
-  const svgW = LABEL_W + gridW;
+  const svgW = LABEL_W + gridW + RIGHT_PAD;
   const svgH = MONTH_H + gridH;
 
   return (

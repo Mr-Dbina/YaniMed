@@ -340,11 +340,11 @@ export function DashboardScreen() {
           </div>
 
           <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
-            <section aria-labelledby="recent-tests" className={panel}>
+            <section aria-labelledby="recent-tests" className={`${panel} flex flex-col h-full`}>
               <h2 id="recent-tests" className={cardTitle}>
                 Recent tests
               </h2>
-              <ul className="mt-1 flex list-none flex-col p-0">
+              <ul className="mt-1 flex flex-1 list-none flex-col p-0">
                 {data.recentTests.map((test) => {
                   const info = band(test.label);
                   return (
@@ -367,7 +367,7 @@ export function DashboardScreen() {
                   );
                 })}
                 {data.recentTests.length === 0 && (
-                  <li className="mt-3 flex flex-col items-start gap-2">
+                  <li className="flex flex-1 flex-col items-center justify-center text-center gap-3 py-6">
                     <span className={subtitle}>No mock tests completed yet</span>
                     <Link
                       href="/mock-test"
