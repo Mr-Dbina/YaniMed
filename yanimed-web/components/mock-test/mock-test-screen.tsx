@@ -47,6 +47,7 @@ import {
   MockTestStart,
   type SyncedSubjectOption,
 } from "@/components/mock-test/mock-test-start";
+import { MockTestSkeleton } from "@/components/skeletons/app-skeletons";
 
 type Phase =
   | "start"
@@ -170,13 +171,7 @@ export function MockTestScreen() {
       : [],
   );
 
-  if (!hydrated) {
-    return (
-      <div className="mock-test">
-        <p role="status">Loading your subjects…</p>
-      </div>
-    );
-  }
+  if (!hydrated) return <MockTestSkeleton />;
 
   return (
     <MockTestSession
@@ -954,15 +949,7 @@ function MockTestSession({
     void loadNavigator(attemptId, sessionVersion);
   };
 
-  if (booting) {
-    return (
-      <div className="mock-test-screen">
-        <div className="mock-test">
-          <p role="status">Loading your test…</p>
-        </div>
-      </div>
-    );
-  }
+  if (booting) return <MockTestSkeleton />;
 
   let body: ReactNode;
   if (phase === "question" && question) {

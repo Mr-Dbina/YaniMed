@@ -11,6 +11,7 @@ import { CreateSubjectModal } from "@/components/create-subject-modal";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { rememberNonSettingsPath } from "@/lib/settings-context";
+import { SubjectsSkeleton } from "@/components/skeletons/app-skeletons";
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const router = useRouter();
@@ -103,7 +104,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
       <main className="app__main" data-sidebar-collapsed={collapsed ? "true" : "false"}>
         {storageError && <p role="alert" className="storage-error">{storageError} {!hydrated && <button type="button" onClick={() => void hydrate()}>Retry loading</button>}</p>}
         {children ?? (!hydrated ? (
-          <p role="status">Loading saved subjects…</p>
+          <SubjectsSkeleton />
         ) : chatRouteMatch ? (
           chatSubject ? (
             <SubjectDetail

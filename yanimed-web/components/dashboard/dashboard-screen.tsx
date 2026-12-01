@@ -18,6 +18,7 @@ import { ConfirmDialog } from "@/components/mock-test/confirm-dialog";
 import { DashboardHeatmap } from "@/components/dashboard/dashboard-heatmap";
 import { DashboardUnfinishedTests } from "@/components/dashboard/dashboard-unfinished";
 import { formatManilaShortDate } from "@/components/dashboard/format";
+import { DashboardSkeletonBody } from "@/components/skeletons/app-skeletons";
 
 const RANGE_OPTIONS: { value: DashboardRange; label: string }[] = [
   { value: "7", label: "7 days" },
@@ -202,11 +203,7 @@ export function DashboardScreen() {
         </div>
       </header>
 
-      {loading && (
-        <p role="status" className={`${panel} ${subtitle}`}>
-          Loading your dashboard…
-        </p>
-      )}
+      {loading && <DashboardSkeletonBody />}
 
       {!loading && error && (
         <div role="alert" className={panel}>
