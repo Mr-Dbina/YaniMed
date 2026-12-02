@@ -7,6 +7,8 @@ import {
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatGuard } from '../chat/chat.guard.js';
+import { IS_PUBLIC_KEY } from '../auth/public.decorator.js';
+import { MockTestController } from './mock-test.controller.js';
 import { MockTestGuard } from './mock-test.guard.js';
 import { MockTestModule } from './mock-test.module.js';
 
@@ -62,10 +64,10 @@ describe('MockTestGuard feature flag', () => {
     expect(() => new MockTestGuard().canActivate(context())).toThrow(NotFoundException);
   });
 
-  it('returns 404 in production even with the flag true', () => {
+  it('passes in production when the flag is true', () => {
     process.env.NODE_ENV = 'production';
 
-    expect(() => new MockTestGuard().canActivate(context())).toThrow(NotFoundException);
+    expect(new MockTestGuard().canActivate(context())).toBe(true);
   });
 
   it.each(['::1', '::ffff:127.0.0.1', '127.0.0.1'])(
@@ -77,16 +79,34 @@ describe('MockTestGuard feature flag', () => {
     },
   );
 
-  it('rejects a non-localhost Host header', () => {
-    expect(() =>
-      new MockTestGuard().canActivate(context({ host: 'remote.example' })),
-    ).toThrow(ForbiddenException);
+  it('passes a proxied caller with non-local Host and forwarded headers', () => {
+    const guard = new MockTestGuard();
+
+    expect(() => guard.canActivate(context({
+      host: 'api.example.com',
+      remoteAddress: '192.168.1.2',
+      headers: {
+        forwarded: 'for=203.0.113.7',
+        'x-forwarded-for': '203.0.113.7',
+        'sec-fetch-site': 'cross-site',
+      },
+    }))).not.toThrow();
   });
 
-  it('rejects a non-loopback socket even with a local Host', () => {
-    expect(() =>
-      new MockTestGuard().canActivate(context({ remoteAddress: '192.168.1.2' })),
-    ).toThrow(ForbiddenException);
+  it('allows a missing Origin header on a GET request', () => {
+    expect(new MockTestGuard().canActivate(context())).toBe(true);
+  });
+
+  it('allows an Origin listed in CORS_ORIGINS', () => {
+    expect(() => new MockTestGuard().canActivate(context({
+      headers: { origin: 'http://localhost:3001' },
+    }))).not.toThrow();
+  });
+
+  it('rejects an Origin not listed in CORS_ORIGINS', () => {
+    expect(() => new MockTestGuard().canActivate(context({
+      headers: { origin: 'https://evil.example' },
+    }))).toThrow(ForbiddenException);
   });
 });
 
@@ -173,9 +193,19 @@ describe('Mock Test health route', () => {
     }
   });
 
-  it('returns 404 in production even with the flag true', async () => {
+  it('returns 200 in production when the flag is true', async () => {
     process.env.NODE_ENV = 'production';
 
-    await get().expect(404);
+    await get().expect(200);
+  });
+
+  it('is not marked public so the global auth guard protects it', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      MockTestController.prototype,
+      'healthCheck',
+    )?.value as object;
+
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
   });
 });

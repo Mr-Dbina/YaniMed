@@ -30,8 +30,15 @@ afterAll(async () => {
   }
 });
 
-async function get(app: RunningE2eApp, path: string): Promise<number> {
-  const response = await fetch(`${app.url}${path}`);
+async function get(
+  app: RunningE2eApp,
+  path: string,
+  origin?: string,
+): Promise<number> {
+  const response = await fetch(
+    `${app.url}${path}`,
+    origin === undefined ? undefined : { headers: { origin } },
+  );
   await response.text();
   return response.status;
 }
@@ -68,15 +75,18 @@ it.each(["true", "false"])(
 );
 
 it(
-  "keeps Dashboard open under NODE_ENV=production while Mock Test stays gated",
+  "keeps Dashboard open under NODE_ENV=production and gates Mock Test on the flag",
   async () => {
     process.env.MOCK_TEST_ENABLED = "true";
     const app = await startE2eApp(createFakeAi());
     const savedNodeEnv = process.env.NODE_ENV;
     try {
       process.env.NODE_ENV = "production";
+      const origin = "http://localhost:3001";
       expect(await get(app, "/dashboard")).toBe(200);
-      expect(await get(app, "/mock-test/health")).toBe(404);
+      expect(await get(app, "/mock-test/health", origin)).toBe(200);
+      process.env.MOCK_TEST_ENABLED = "false";
+      expect(await get(app, "/mock-test/health", origin)).toBe(404);
     } finally {
       process.env.NODE_ENV = savedNodeEnv;
       await app.close();
