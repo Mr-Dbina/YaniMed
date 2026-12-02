@@ -47,7 +47,7 @@ async function postEmpty(app: RunningE2eApp, path: string): Promise<number> {
 }
 
 it.each(["true", "false"])(
-  "keeps existing flows and gates Dashboard/Mock Test with MOCK_TEST_ENABLED=%s",
+  "keeps existing flows, keeps Dashboard open, and gates Mock Test with MOCK_TEST_ENABLED=%s",
   async (flag) => {
     process.env.MOCK_TEST_ENABLED = flag;
     const app = await startE2eApp(createFakeAi());
@@ -58,14 +58,27 @@ it.each(["true", "false"])(
       expect(await get(app, `/documents/${fixture.documentId}/status`)).toBe(200);
       expect(await postEmpty(app, "/chat/answer")).toBe(400);
 
-      if (flag === "true") {
-        expect(await get(app, "/dashboard")).toBe(200);
-        expect(await get(app, "/mock-test/health")).toBe(200);
-      } else {
-        expect(await get(app, "/dashboard")).toBe(404);
-        expect(await get(app, "/mock-test/health")).toBe(404);
-      }
+      expect(await get(app, "/dashboard")).toBe(200);
+      expect(await get(app, "/mock-test/health")).toBe(flag === "true" ? 200 : 404);
     } finally {
+      await app.close();
+    }
+  },
+  180_000,
+);
+
+it(
+  "keeps Dashboard open under NODE_ENV=production while Mock Test stays gated",
+  async () => {
+    process.env.MOCK_TEST_ENABLED = "true";
+    const app = await startE2eApp(createFakeAi());
+    const savedNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      expect(await get(app, "/dashboard")).toBe(200);
+      expect(await get(app, "/mock-test/health")).toBe(404);
+    } finally {
+      process.env.NODE_ENV = savedNodeEnv;
       await app.close();
     }
   },
