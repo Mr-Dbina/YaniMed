@@ -2568,6 +2568,14 @@ html.dark .empty-state__button img {
   gap: 20px;
 }
 
+.subject-card-reveal {
+  display: flex;
+}
+
+.subject-card-reveal > .subject-card {
+  flex: 1;
+}
+
 @media (min-width: 640px) {
   .subject-grid__cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4409,19 +4417,19 @@ html.dark .empty-state__button img {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   box-sizing: border-box;
   border: 1px solid hsl(var(--border));
-  border-radius: 12px;
+  border-radius: 16px;
   background: hsl(var(--card));
   color: hsl(var(--foreground));
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.04);
   cursor: pointer;
 }
 
 .mock-test__filter-btn:hover {
-  border-color: hsl(var(--primary) / 0.5);
-  color: hsl(var(--primary));
+  background: hsl(var(--muted));
 }
 
 .mock-test__filter-btn:focus-visible {

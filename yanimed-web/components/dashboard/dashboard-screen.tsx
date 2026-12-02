@@ -15,6 +15,7 @@ import {
   type DashboardUnfinished,
 } from "@/lib/dashboard-api";
 import { ConfirmDialog } from "@/components/mock-test/confirm-dialog";
+import { ScrollReveal } from "@/components/ui/scroll-reveal";
 import { DashboardHeatmap } from "@/components/dashboard/dashboard-heatmap";
 import { DashboardUnfinishedTests } from "@/components/dashboard/dashboard-unfinished";
 import { formatManilaShortDate } from "@/components/dashboard/format";
@@ -233,21 +234,26 @@ export function DashboardScreen() {
             />
           )}
 
-          <section aria-label="Study totals" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Tests Completed" value={String(data.totals.testsTaken)} />
-            <StatCard
-              label="Average Score"
-              value={data.totals.testsTaken === 0 ? "--" : averageScore}
-            />
-            <StatCard label="Questions Answered" value={String(data.totals.questionsAnswered)} />
-            <StatCard
-              label="Study Streak"
-              value={`${data.study.currentStreak} ${data.study.currentStreak === 1 ? "day" : "days"}`}
-            />
+          <section aria-label="Study totals" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ScrollReveal delay={0} className="h-full"><StatCard label="Tests Completed" value={String(data.totals.testsTaken)} /></ScrollReveal>
+            <ScrollReveal delay={60} className="h-full">
+              <StatCard
+                label="Average Score"
+                value={data.totals.testsTaken === 0 ? "--" : averageScore}
+              />
+            </ScrollReveal>
+            <ScrollReveal delay={120} className="h-full"><StatCard label="Questions Answered" value={String(data.totals.questionsAnswered)} /></ScrollReveal>
+            <ScrollReveal delay={180} className="h-full">
+              <StatCard
+                label="Study Streak"
+                value={`${data.study.currentStreak} ${data.study.currentStreak === 1 ? "day" : "days"}`}
+              />
+            </ScrollReveal>
           </section>
 
-          <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
-            <section aria-labelledby="subject-performance" className={panel}>
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+            <ScrollReveal delay={0} className="h-full">
+            <section aria-labelledby="subject-performance" className={`${panel} h-full`}>
               <h2 id="subject-performance" className={cardTitle}>
                 Subject performance
               </h2>
@@ -313,8 +319,10 @@ export function DashboardScreen() {
                 {subjectRows.length === 0 && <p className={`m-0 mt-3 ${subtitle}`}>No subjects yet.</p>}
               </div>
             </section>
+            </ScrollReveal>
 
-            <section aria-labelledby="focus-next" className={panel}>
+            <ScrollReveal delay={80} className="h-full">
+            <section aria-labelledby="focus-next" className={`${panel} h-full`}>
               <h2 id="focus-next" className={cardTitle}>
                 Focus next
               </h2>
@@ -337,9 +345,11 @@ export function DashboardScreen() {
                 )}
               </ul>
             </section>
+            </ScrollReveal>
           </div>
 
-          <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+            <ScrollReveal delay={0} className="h-full">
             <section aria-labelledby="recent-tests" className={`${panel} flex flex-col h-full`}>
               <h2 id="recent-tests" className={cardTitle}>
                 Recent tests
@@ -379,14 +389,17 @@ export function DashboardScreen() {
                 )}
               </ul>
             </section>
+            </ScrollReveal>
 
-            <section aria-labelledby="study-activity" className={panel}>
+            <ScrollReveal delay={80} className="h-full">
+            <section aria-labelledby="study-activity" className={`${panel} h-full`}>
               <h2 id="study-activity" className={cardTitle}>
                 Study activity
               </h2>
               <p className={`m-0 mt-0.5 ${subtitle}`}>Tests and chat questions per day</p>
               <DashboardHeatmap days={data.study.heatmap} generatedAt={data.generatedAt} />
             </section>
+            </ScrollReveal>
           </div>
         </>
       )}

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AddPdfModal } from "@/components/add-pdf-modal";
 import { DeleteSubjectModal } from "@/components/delete-subject-modal";
 import { EmptyState } from "@/components/empty-state";
+import { ScrollReveal } from "@/components/ui/scroll-reveal";
 import { getSubjectDocuments } from "@/lib/backend-api";
 import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import type { Subject } from "@/lib/types";
@@ -254,11 +255,15 @@ export function SubjectGrid({
         </p>
       ) : (
         <div className="subject-grid__cards">
-          {sorted.map((subject) => {
+          {sorted.map((subject, index) => {
             const count = pdfCount(subject);
             return (
-              <div
+              <ScrollReveal
                 key={subject.id}
+                className="subject-card-reveal"
+                delay={Math.min(index, 8) * 60}
+              >
+              <div
                 className="subject-card"
                 onClick={() => {
                   if (renamingId !== subject.id) setPendingOpenId(subject.id);
@@ -389,6 +394,7 @@ export function SubjectGrid({
                   )}
                 </div>
               </div>
+              </ScrollReveal>
             );
           })}
         </div>

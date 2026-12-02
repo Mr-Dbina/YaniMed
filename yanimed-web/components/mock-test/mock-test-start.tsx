@@ -11,9 +11,9 @@ import {
   GraduationCap,
   Play,
   Search,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
+import { ScrollReveal } from "@/components/ui/scroll-reveal";
 import {
   getSubjectOverview,
   type MockAttemptStatus,
@@ -251,7 +251,11 @@ export function MockTestStart({
               aria-expanded={filterOpen}
               onClick={() => setFilterOpen((open) => !open)}
             >
-              <SlidersHorizontal size={20} aria-hidden="true" />
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+                <circle cx="16" cy="7" r="2" />
+                <circle cx="8" cy="17" r="2" />
+              </svg>
             </button>
             {filterOpen && (
               <div className="mock-test__filter-menu" role="menu">
@@ -303,49 +307,50 @@ export function MockTestStart({
         </p>
       ) : (
         <div className="mock-test__grid">
-          {visibleSubjects.map((subject) => {
+          {visibleSubjects.map((subject, index) => {
             const isSelected = subject.backendId === selectedBackendId;
             const isUnfinished =
               overviewBySubject[subject.backendId]?.unfinishedAttempt != null;
             return (
-              <button
-                key={subject.backendId}
-                type="button"
-                className={`mock-test__subject-card${
-                  isSelected ? " mock-test__subject-card--selected" : ""
-                }`}
-                disabled={busy}
-                aria-pressed={isSelected}
-                onClick={() => setSelectedBackendId(subject.backendId)}
-              >
-                <span className="mock-test__subject-card-top">
-                  {isUnfinished && (
-                    <span className="mock-test__tag mock-test__tag--amber">
-                      Unfinished
-                    </span>
-                  )}
-                  <span
-                    className={`mock-test__select-circle${
-                      isSelected ? " mock-test__select-circle--checked" : ""
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {isSelected && <Check size={15} />}
-                  </span>
-                </span>
-                <span className="mock-test__subject-name">{subject.name}</span>
-                <span className="mock-test__subject-meta">
-                  <FileText size={16} aria-hidden="true" />
-                  {pdfLabel(subject.documentCount)} uploaded
-                </span>
-                <span
-                  className={`mock-test__subject-select${
-                    isSelected ? " mock-test__subject-select--selected" : ""
+              <ScrollReveal key={subject.backendId} className="h-full" delay={Math.min(index, 8) * 60}>
+                <button
+                  type="button"
+                  className={`mock-test__subject-card${
+                    isSelected ? " mock-test__subject-card--selected" : ""
                   }`}
+                  disabled={busy}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedBackendId(subject.backendId)}
                 >
-                  {isSelected ? "Selected" : "Select subject"}
-                </span>
-              </button>
+                  <span className="mock-test__subject-card-top">
+                    {isUnfinished && (
+                      <span className="mock-test__tag mock-test__tag--amber">
+                        Unfinished
+                      </span>
+                    )}
+                    <span
+                      className={`mock-test__select-circle${
+                        isSelected ? " mock-test__select-circle--checked" : ""
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {isSelected && <Check size={15} />}
+                    </span>
+                  </span>
+                  <span className="mock-test__subject-name">{subject.name}</span>
+                  <span className="mock-test__subject-meta">
+                    <FileText size={16} aria-hidden="true" />
+                    {pdfLabel(subject.documentCount)} uploaded
+                  </span>
+                  <span
+                    className={`mock-test__subject-select${
+                      isSelected ? " mock-test__subject-select--selected" : ""
+                    }`}
+                  >
+                    {isSelected ? "Selected" : "Select subject"}
+                  </span>
+                </button>
+              </ScrollReveal>
             );
           })}
         </div>
