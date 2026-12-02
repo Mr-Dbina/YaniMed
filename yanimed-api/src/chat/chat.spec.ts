@@ -79,18 +79,16 @@ describe('Chat HTTP contract (mocked gateway, no database)', () => {
     expect(res.body).not.toHaveProperty('stack');
     expect(res.body).not.toHaveProperty('answer');
   });
-  it('returns 404 in production without gateway use', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    await post().send({ prompt: 'Hello' }).expect(404);
-    expect(complete).not.toHaveBeenCalled();
-  });
   it.each([
-    ['Host', 'remote.example'], ['Origin', 'http://other.example'],
-    ['X-Forwarded-For', '127.0.0.1'], ['Forwarded', 'for=127.0.0.1'],
-    ['Sec-Fetch-Site', 'cross-site'],
+    ['Origin', 'http://other.example'],
   ])('rejects disallowed request header %s', async (name, value) => {
     await post().set(name, value).send({ prompt: 'Hello' }).expect(403);
     expect(complete).not.toHaveBeenCalled();
+  });
+  it('allows requests in production with allowed Origin', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    await post().send({ prompt: 'Hello' }).expect(200);
+    expect(complete).toHaveBeenCalled();
   });
   it('throttles after ten requests per minute', async () => {
     for (let index = 0; index < 10; index++) await post().send({ prompt: 'Hello' }).expect(200);
@@ -99,15 +97,11 @@ describe('Chat HTTP contract (mocked gateway, no database)', () => {
   });
 });
 
-describe('Chat loopback and quota window', () => {
+describe('Chat quota window', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
   const context = (remoteAddress: string) => ({
     switchToHttp: () => ({ getRequest: () => ({ headers: { host: 'localhost:3000' }, socket: { remoteAddress } }) }),
   }) as ExecutionContext;
-  it('rejects a non-loopback socket even with a local Host', () => {
-    vi.stubEnv('NODE_ENV', 'test');
-    expect(() => new ChatGuard().canActivate(context('192.168.1.2'))).toThrow('local-only');
-  });
   it('resets the throttle after one minute', () => {
     vi.stubEnv('NODE_ENV', 'test');
     const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);

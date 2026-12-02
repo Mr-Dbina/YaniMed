@@ -1,6 +1,6 @@
 import {
   CanActivate, ExecutionContext, ForbiddenException, HttpException,
-  Injectable, NotFoundException,
+  Injectable,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
@@ -11,18 +11,10 @@ export class ChatGuard implements CanActivate {
   private count = 0;
 
   canActivate(context: ExecutionContext): boolean {
-    if (process.env.NODE_ENV === 'production') throw new NotFoundException();
     const req = context.switchToHttp().getRequest<Request>();
-    const host = req.headers.host ?? '';
-    if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) ||
-        !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') ||
-        req.headers.forwarded || req.headers['x-forwarded-for']) {
-      throw new ForbiddenException('Chat endpoints are local-only.');
-    }
     const origins = (process.env.CORS_ORIGINS ?? 'http://localhost:3001')
       .split(',').map((origin) => origin.trim());
-    if ((req.headers.origin && !origins.includes(req.headers.origin)) ||
-        req.headers['sec-fetch-site'] === 'cross-site') {
+    if (req.headers.origin && !origins.includes(req.headers.origin)) {
       throw new ForbiddenException('Origin is not allowed.');
     }
     const now = Date.now();

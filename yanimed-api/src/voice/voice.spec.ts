@@ -181,20 +181,24 @@ describe('Voice HTTP endpoints (mocked provider)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks production and unapproved browser origins', async () => {
+  it('rejects unapproved browser origins', async () => {
     await request(app.getHttpServer())
       .post('/voice/synthesize')
       .set('Host', host)
       .set('Origin', 'https://untrusted.example')
       .send({ text: 'Hello' })
       .expect(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('allows requests in production with allowed Origin', async () => {
     vi.stubEnv('NODE_ENV', 'production');
+    fetchMock.mockResolvedValue(providerAudio());
     await request(app.getHttpServer())
       .post('/voice/synthesize')
       .set('Host', host)
       .send({ text: 'Hello' })
-      .expect(404);
-    expect(fetchMock).not.toHaveBeenCalled();
+      .expect(200);
+    expect(fetchMock).toHaveBeenCalled();
   });
   it('limits incoming requests to ten per minute', async () => {
     for (let i = 0; i < 10; i++)
@@ -341,23 +345,23 @@ describe('Voice provider transport', () => {
   });
 });
 
-describe('Voice local access guard', () => {
+describe('Voice quota window', () => {
   afterEach(() => vi.unstubAllEnvs());
-  it.each([
-    ['192.0.2.1', {}],
-    ['127.0.0.1', { 'x-forwarded-for': '192.0.2.1' }],
-    ['127.0.0.1', { host: 'rebound.example' }],
-    ['127.0.0.1', { 'sec-fetch-site': 'cross-site' }],
-  ])('rejects nonlocal or proxied access', (remoteAddress, headers) => {
+  it('resets the throttle after one minute', () => {
     vi.stubEnv('NODE_ENV', 'test');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    const guard = new VoiceGuard();
     const context = {
       switchToHttp: () => ({
         getRequest: () => ({
-          socket: { remoteAddress },
-          headers: { host: 'localhost:3000', ...headers },
+          socket: { remoteAddress: '::1' },
+          headers: { host: 'localhost:3000', origin: 'http://localhost:3001' },
         }),
       }),
     } as unknown as ExecutionContext;
-    expect(() => new VoiceGuard().canActivate(context)).toThrow(HttpException);
+    for (let index = 0; index < 10; index++) guard.canActivate(context);
+    expect(() => guard.canActivate(context)).toThrow(HttpException);
+    now.mockReturnValue(160_000);
+    expect(guard.canActivate(context)).toBe(true);
   });
 });

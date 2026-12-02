@@ -213,7 +213,7 @@ function database() {
     expect(processing.retry).not.toHaveBeenCalled();
   });
   it('applies the chat guard to the retry route', async () => {
-    await post(`/documents/${documentId}/retry`).set('Host', 'remote.example').expect(403);
+    await post(`/documents/${documentId}/retry`).set('Origin', 'http://untrusted.example').expect(403);
     expect(processing.retry).not.toHaveBeenCalled();
   });
   it('does not apply the chat guard to read-only GET routes', async () => {
