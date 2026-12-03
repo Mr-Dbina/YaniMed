@@ -33,20 +33,18 @@ function ageLabel(ageDays: number): string {
 
 function Progress({ answered, total }: { answered: number; total: number }) {
   const percent =
-    total > 0 ? Math.min(100, Math.max(0, Math.round((answered / total) * 100))) : 0;
+    total > 0
+      ? Math.min(100, Math.max(0, Math.round((answered / total) * 100)))
+      : 0;
   return (
     <div
-      className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[hsl(var(--primary-tint))] dark:bg-[hsl(var(--primary))] dark:opacity-25"
       role="progressbar"
       aria-label="Questions completed"
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={answered}
     >
-      <span
-        className="block h-full rounded-full bg-[hsl(var(--primary))]"
-        style={{ width: `${percent}%` }}
-      />
+      <span style={{ width: `${percent}%` }} />
     </div>
   );
 }
@@ -82,7 +80,12 @@ function Actions({
         aria-label={`Resume ${item.subjectName} mock test`}
         onClick={() => onResume(item)}
       >
-        <Play size={15} strokeWidth={2.25} fill="currentColor" aria-hidden="true" />
+        <Play
+          size={15}
+          strokeWidth={2.25}
+          fill="currentColor"
+          aria-hidden="true"
+        />
         {resumeBusy ? "Resuming…" : "Resume"}
       </button>
       <button
@@ -206,7 +209,10 @@ export function DashboardUnfinishedTests({
       </div>
 
       {error && (
-        <p role="alert" className="relative mt-3 text-[13px] text-[hsl(var(--destructive))]">
+        <p
+          role="alert"
+          className="relative mt-3 text-[13px] text-[hsl(var(--destructive))]"
+        >
           {error}
         </p>
       )}
@@ -215,7 +221,8 @@ export function DashboardUnfinishedTests({
         <details className="group relative mt-4 border-t border-[hsl(var(--primary))] pt-3">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-medium text-[hsl(var(--primary))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(var(--ring))] [&::-webkit-details-marker]:hidden">
             <span>
-              +{rest.length} more unfinished {rest.length === 1 ? "test" : "tests"}
+              +{rest.length} more unfinished{" "}
+              {rest.length === 1 ? "test" : "tests"}
             </span>
             <ChevronDown
               size={16}
@@ -236,7 +243,8 @@ export function DashboardUnfinishedTests({
                       {item.subjectName}
                     </span>
                     <span className="text-[hsl(var(--muted-foreground))]">
-                      · {item.answered} of {item.total} · {ageLabel(item.ageDays)}
+                      · {item.answered} of {item.total} ·{" "}
+                      {ageLabel(item.ageDays)}
                     </span>
                     {item.overFourteenDays && <OverFourteenFlag />}
                   </p>
@@ -244,7 +252,9 @@ export function DashboardUnfinishedTests({
                 <Actions
                   item={item}
                   busy={busy}
-                  resumeBusy={resumeBusy && resumeFailedAttemptId !== item.attemptId}
+                  resumeBusy={
+                    resumeBusy && resumeFailedAttemptId !== item.attemptId
+                  }
                   onResume={onResume}
                   onDiscard={onDiscard}
                 />
