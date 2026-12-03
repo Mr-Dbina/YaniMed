@@ -435,14 +435,15 @@ export async function getDocumentStatus(documentId: string): Promise<BackendDocu
 }
 
 export async function requestSubjectAnswer(
-  input: { subjectId: string; prompt: string; chatId?: string },
+  input: { subjectId: string; prompt: string; chatId?: string; truncateAfter?: string },
   signal?: AbortSignal,
 ): Promise<SubjectAnswerResponse> {
-  const body: { subjectId: string; prompt: string; chatId?: string } = {
+  const body: { subjectId: string; prompt: string; chatId?: string; truncateAfter?: string } = {
     subjectId: input.subjectId,
     prompt: input.prompt.trim(),
   };
   if (input.chatId) body.chatId = input.chatId;
+  if (input.truncateAfter) body.truncateAfter = input.truncateAfter;
 
   return requestJson(
     "/chat/subject-answer",

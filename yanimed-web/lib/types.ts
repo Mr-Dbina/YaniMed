@@ -32,6 +32,7 @@ export interface ChatMessage {
   rating?: 1 | -1 | null;
   isStreaming?: boolean;
   replyToId?: string;
+  createdAt?: string;
 }
 
 export interface Subject {

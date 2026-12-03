@@ -8,7 +8,7 @@ import { resolveDefaultUserId } from '../auth/legacy-user.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { UsageNotificationService } from '../notifications/usage-notification.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import type { UserSettings } from '@prisma/client';
+import type { Prisma, UserSettings } from '@prisma/client';
 
 type ResolvedChat = { id: string; subjectId: string } | null;
 
@@ -18,6 +18,7 @@ interface SubjectChatRequest {
   prompt: string;
   chatId?: string;
   topK?: number;
+  truncateAfter?: string;
 }
 
 export interface SubjectChatCitation {
@@ -269,6 +270,7 @@ export class SubjectChatService {
 
     const saved = await this.prisma.$transaction(async tx => {
       const activeChat = chat ?? await tx.chat.create({ data: { subjectId: subject.id, title: null } });
+      await this.truncateBranch(tx, activeChat.id, request.truncateAfter);
       const userMessage = await tx.message.create({
         data: { chatId: activeChat.id, role: 'USER', content: request.prompt },
       });
@@ -350,6 +352,24 @@ export class SubjectChatService {
     return error instanceof Error ? error : new Error(String(error));
   }
 
+  private async truncateBranch(
+    tx: Prisma.TransactionClient,
+    chatId: string | undefined,
+    truncateAfter: string | undefined,
+  ): Promise<void> {
+    if (!chatId || !truncateAfter) return;
+    const parsed = new Date(truncateAfter);
+    if (Number.isNaN(parsed.getTime())) return;
+    const target = await tx.message.findFirst({
+      where: { chatId, role: 'USER', createdAt: { gte: new Date(parsed.getTime() - 2000), lte: new Date(parsed.getTime() + 2000) } },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!target) return;
+    await tx.message.deleteMany({
+      where: { chatId, createdAt: { gte: target.createdAt } },
+    });
+  }
+
   private async resolveChat(chatId: string | undefined, subjectId: string): Promise<ResolvedChat> {
     if (!chatId) return null;
     const existing = await this.prisma.chat.findUnique({ where: { id: chatId } });
@@ -402,6 +422,7 @@ export class SubjectChatService {
   private async persistInsufficient(request: SubjectChatRequest, subjectId: string, started: number, reason: string, retrievedChunks: number, chat: ResolvedChat): Promise<SubjectChatResponse> {
     const savedChat = await this.prisma.$transaction(async tx => {
       const activeChat = chat ?? await tx.chat.create({ data: { subjectId, title: null } });
+      await this.truncateBranch(tx, activeChat.id, request.truncateAfter);
       await tx.message.create({
         data: { chatId: activeChat.id, role: 'USER', content: request.prompt },
       });

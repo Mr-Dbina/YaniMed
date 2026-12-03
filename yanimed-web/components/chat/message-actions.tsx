@@ -24,6 +24,10 @@ interface MessageActionsProps {
   actions: MessageAction[];
   visibility: ActionVisibility;
   align?: ActionAlign;
+  /** Relative timestamp rendered with the actions; hidden with them on hover rows. */
+  timestamp?: string;
+  exactTime?: string | null;
+  timestampFirst?: boolean;
 }
 
 /**
@@ -35,6 +39,9 @@ export function MessageActions({
   actions,
   visibility,
   align = "start",
+  timestamp,
+  exactTime,
+  timestampFirst = false,
 }: MessageActionsProps) {
   const hidden =
     visibility === "hover"
@@ -45,6 +52,11 @@ export function MessageActions({
     <div
       className={`message-actions flex items-center gap-1 pt-1.5 ${align === "end" ? "justify-end" : "justify-start"} ${hidden} transition-opacity duration-150`}
     >
+      {timestampFirst && timestamp && (
+        <span className="inline-flex px-1 text-xs text-slate-400 tabular-nums dark:text-slate-500" title={exactTime ?? undefined}>
+          {timestamp}
+        </span>
+      )}
       {actions.map((action) => (
         <span key={action.id} className="group/action relative inline-flex">
           <button
@@ -67,6 +79,11 @@ export function MessageActions({
           </span>
         </span>
       ))}
+      {!timestampFirst && timestamp && (
+        <span className="inline-flex px-1 text-xs text-slate-400 tabular-nums dark:text-slate-500" title={exactTime ?? undefined}>
+          {timestamp}
+        </span>
+      )}
     </div>
   );
 }

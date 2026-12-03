@@ -4,6 +4,7 @@ import { Children, useEffect, useRef, useState } from "react";
 import { MessageActions } from "@/components/chat/message-actions";
 import type { MessageAction } from "@/components/chat/message-actions";
 import type { ChatMessage, ChatCitation } from "@/lib/types";
+import { formatExactTime, formatRelativeTime } from "@/lib/relative-time";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BookOpen, Check, Copy, Pencil, RotateCw, Square, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
@@ -13,6 +14,7 @@ interface MessageProps {
   message: ChatMessage;
   onCopy?: (message: ChatMessage) => void | Promise<void>;
   onEdit?: (message: ChatMessage, content: string) => void;
+  onRetry?: (message: ChatMessage) => void;
   onFeedback?: (message: ChatMessage, rating: 1 | -1) => void;
   onReadAloud?: (message: ChatMessage) => void;
   speaking?: boolean;
@@ -238,6 +240,7 @@ export function Message({
   message,
   onCopy,
   onEdit,
+  onRetry,
   onFeedback,
   onReadAloud,
   speaking = false,
@@ -271,11 +274,21 @@ export function Message({
     activeLabel: copyFailed ? "Copy unavailable" : "Copied",
   };
 
-  const userActions: MessageAction[] = onCopy ? [copyAction] : [];
+  const userActions: MessageAction[] = [];
+  if (onRetry) {
+    userActions.push({
+      id: "retry",
+      label: "Retry prompt",
+      disabled: actionsDisabled,
+      icon: <RotateCw {...iconProps} />,
+      onClick: () => onRetry(message),
+    });
+  }
   if (onEdit) {
     userActions.push({
       id: "edit",
-      label: "Edit message",
+      label: "Edit prompt",
+      disabled: actionsDisabled,
       icon: <Pencil {...iconProps} />,
       onClick: () => {
         setDraft(message.content);
@@ -283,6 +296,7 @@ export function Message({
       },
     });
   }
+  if (onCopy) userActions.push(copyAction);
 
   const assistantActions: MessageAction[] = onCopy ? [copyAction] : [];
   assistantActions.push({
@@ -327,6 +341,20 @@ export function Message({
     setIsEditing(false);
   };
 
+  const [, setTimeTick] = useState(0);
+  useEffect(() => {
+    if (!message.createdAt) return;
+    const timer = window.setInterval(() => setTimeTick((tick) => tick + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [message.createdAt]);
+  const relativeTime = message.createdAt ? formatRelativeTime(message.createdAt) : null;
+  const exactTime = message.createdAt ? formatExactTime(message.createdAt) : null;
+
+  const resizeEditInput = (element: HTMLTextAreaElement) => {
+    element.style.height = "0px";
+    element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+  };
+
   const editControls = (
     <div className="flex items-center justify-end gap-3 pt-1.5">
       <button
@@ -342,10 +370,10 @@ export function Message({
       <button
         type="button"
         disabled={!canSave}
-        className="rounded-md bg-foreground px-2.5 py-1 text-sm font-medium text-background transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-not-allowed disabled:opacity-40"
+        className="rounded-md bg-[#E6007A] px-2.5 py-1 text-sm font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6007A] disabled:cursor-not-allowed disabled:opacity-40"
         onClick={commitEdit}
       >
-        Save
+        Save &amp; Send
       </button>
     </div>
   );
@@ -365,7 +393,8 @@ export function Message({
             <textarea
               ref={editInputRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => { setDraft(event.target.value); resizeEditInput(event.target); }}
+              onFocus={(event) => resizeEditInput(event.currentTarget)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   setDraft(message.content);
@@ -388,7 +417,14 @@ export function Message({
               {message.content}
             </p>
             {actions.length > 0 && (
-              <MessageActions actions={actions} visibility={visibility} align={align} />
+              <MessageActions
+                actions={actions}
+                visibility={visibility}
+                align={align}
+                timestamp={relativeTime ?? undefined}
+                exactTime={exactTime}
+                timestampFirst
+              />
             )}
           </>
         )
@@ -447,7 +483,13 @@ export function Message({
               </div>
             )}
             {actions.length > 0 && (
-              <MessageActions actions={actions} visibility={visibility} align={align} />
+              <MessageActions
+                actions={actions}
+                visibility={visibility}
+                align={align}
+                timestamp={relativeTime ?? undefined}
+                exactTime={exactTime}
+              />
             )}
           </div>
         </>

@@ -72,6 +72,7 @@ export class ChatController {
       prompt: dto.prompt,
       chatId: dto.chatId,
       topK: dto.topK,
+      truncateAfter: dto.truncateAfter,
     });
   }
 }

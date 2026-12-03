@@ -27,4 +27,10 @@ export class SubjectChatDto {
   @Min(1)
   @Max(20)
   topK?: number;
+
+  /** ISO timestamp of the prompt being retried/edited; later rows in the chat are replaced. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  truncateAfter?: string;
 }

@@ -91,7 +91,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
   const [draft, setDraft] = useState("");
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [failedMessage, setFailedMessage] = useState<{ id: string; prompt: string; assistantId?: string } | null>(null);
+  const [failedMessage, setFailedMessage] = useState<{ id: string; prompt: string; assistantId?: string; truncateAfter?: string; branchTo?: number } | null>(null);
   const [isMultiline, setIsMultiline] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -405,7 +405,10 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     streamRef.current?.getTracks().forEach(track => track.stop());
   }, []);
 
-  const send = async (rawPrompt: string, regenerate?: { id: string; prompt: string; assistantId: string }) => {
+  const send = async (
+    rawPrompt: string,
+    regenerate?: { id: string; prompt: string; assistantId?: string; truncateAfter?: string; branchTo?: number },
+  ) => {
     const prompt = rawPrompt.trim();
     if (!prompt || isPending || abortRef.current || disabledReason) return;
 
@@ -425,7 +428,7 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     }
     if (!retryMessage) setMessages((current) => [
       ...current,
-      { id: userMessageId, role: "user", content: prompt },
+      { id: userMessageId, role: "user", content: prompt, createdAt: new Date().toISOString() },
     ]);
     setDraft("");
     setIsMultiline(false);
@@ -445,20 +448,29 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     try {
       const subjectResult = subjectId
         ? await requestSubjectAnswer(
-            { subjectId, prompt, chatId: chatIdRef.current },
+            {
+              subjectId,
+              prompt,
+              chatId: chatIdRef.current,
+              truncateAfter: retryMessage?.truncateAfter,
+            },
             controller.signal,
           )
         : null;
       if (subjectResult) chatIdRef.current = subjectResult.chatId;
       const result = subjectResult ?? (await requestAnswer(prompt, controller.signal));
       const assistant: ChatMessage = {
-          id: createMessageId(), role: "assistant", content: result.answer,
-          citations: result.citations, grounding: result.grounding, metadata: result.metadata,
-          replyToId: userMessageId,
+        id: createMessageId(), role: "assistant", content: result.answer,
+        citations: result.citations, grounding: result.grounding, metadata: result.metadata,
+        replyToId: userMessageId, createdAt: new Date().toISOString(),
       };
-      setMessages(current => retryMessage?.assistantId
-        ? current.map(message => message.id === retryMessage.assistantId ? assistant : message)
-        : [...current, assistant]);
+      setMessages(current => {
+        if (typeof retryMessage?.branchTo === "number") return [...current.slice(0, retryMessage.branchTo), assistant];
+        if (retryMessage?.assistantId) {
+          return current.map(message => message.id === retryMessage.assistantId ? assistant : message);
+        }
+        return [...current, assistant];
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       setFailedMessage({ id: userMessageId, prompt, assistantId: retryMessage?.assistantId });
@@ -536,7 +548,8 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
         loadedSessionIdRef.current = session.id;
         setActiveSessionId(session.id);
         chatIdRef.current = session.chatId;
-        setMessages(session.messages);
+        const fallback = new Date(session.updatedAt).toISOString();
+        setMessages(session.messages.map(item => item.createdAt ? item : { ...item, createdAt: fallback }));
       })
       .catch(() => {
         if (cancelled) return;
@@ -618,9 +631,42 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
     await navigator.clipboard.writeText(message.content);
   };
 
+  const branchFrom = (index: number, newText?: string) => {
+    if (isPending || abortRef.current || disabledReason) return;
+    const target = messages[index];
+    if (!target || target.role !== "user") return;
+    const prompt = (newText ?? target.content).trim();
+    if (!prompt || prompt.length > MAX_PROMPT_LENGTH) return;
+    const changed = prompt !== target.content;
+    const payload = {
+      id: target.id,
+      prompt,
+      truncateAfter: target.createdAt,
+      branchTo: index + 1,
+    };
+    if (changed) {
+      const updated: ChatMessage = { ...target, content: prompt, createdAt: new Date().toISOString() };
+      setMessages(current => [...current.slice(0, index), updated]);
+    } else {
+      setMessages(current => current.slice(0, index + 1));
+    }
+    void send(prompt, payload);
+  };
+
+  const retryUserMessage = (message: ChatMessage) => {
+    const index = messages.findIndex(item => item.id === message.id);
+    if (index >= 0) branchFrom(index);
+  };
+
+  const editUserMessage = (message: ChatMessage, content: string) => {
+    const index = messages.findIndex(item => item.id === message.id);
+    if (index >= 0) branchFrom(index, content);
+  };
+
   const regenerateMessage = (message: ChatMessage) => {
-    const question = messages.find(item => item.id === message.replyToId && item.role === "user");
-    if (question) void send(question.content, { id: question.id, prompt: question.content, assistantId: message.id });
+    const index = messages.findIndex(item => item.id === message.id);
+    const question = index > 0 ? messages[index - 1] : null;
+    if (question && question.role === "user") branchFrom(index - 1);
   };
 
   const handleCitationClick = (citation: ChatCitation, index: number, citations?: ChatCitation[]) => {
@@ -726,6 +772,8 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
         <div className="subject-chat__thread">
           {messages.map((message) => (
             <Message key={message.id} id={`msg-${message.id}`} message={message} onCopy={copyMessage}
+              onRetry={message.role === "user" ? retryUserMessage : undefined}
+              onEdit={message.role === "user" ? editUserMessage : undefined}
               onReadAloud={voiceEnabled ? readAloud : undefined}
               speaking={speakingMessageId === message.id}
               onFeedback={(item, rating) => setMessages(current => current.map(entry => entry.id === item.id ? { ...entry, rating: entry.rating === rating ? null : rating } : entry))}
