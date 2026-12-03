@@ -5475,7 +5475,8 @@ html.dark .empty-state__button img {
   color: hsl(var(--destructive));
 }
 
-.mock-test__superseded {
+.mock-test__superseded,
+.mock-test__resume-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5490,7 +5491,8 @@ html.dark .empty-state__button img {
   padding: 14px 16px;
 }
 
-.mock-test__superseded p {
+.mock-test__superseded p,
+.mock-test__resume-error p {
   margin: 4px 0 0;
 }
 

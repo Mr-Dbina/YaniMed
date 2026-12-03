@@ -69,10 +69,10 @@ export function MockTestQuestion({
           type="button"
           className="mock-test__back"
           onClick={onExit}
-          aria-label="Exit test and return to the test overview"
+          aria-label="Back to Mock Test"
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{subjectName || "Mock Test"}</span>
+          <span>Back</span>
         </button>
         <p className="mock-test__step" id="mock-test-question-heading">
           Question {question.position} of {question.total}

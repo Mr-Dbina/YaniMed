@@ -54,6 +54,25 @@ export interface DashboardUnfinished {
   overFourteenDays: boolean;
 }
 
+/**
+ * Dashboard Resume opens the live question screen directly. The Mock Test
+ * screen reads attemptId and status to call /start on this exact attempt.
+ */
+export function buildResumeHref(item: DashboardUnfinished): string {
+  const params = new URLSearchParams({
+    subjectId: item.subjectId,
+    attemptId: item.attemptId,
+  });
+  if (
+    item.status === "READY" ||
+    item.status === "IN_PROGRESS" ||
+    item.status === "AWAITING_SUBMISSION"
+  ) {
+    params.set("status", item.status);
+  }
+  return `/mock-test?${params.toString()}`;
+}
+
 export interface DashboardData {
   generatedAt: string;
   timezone: string;

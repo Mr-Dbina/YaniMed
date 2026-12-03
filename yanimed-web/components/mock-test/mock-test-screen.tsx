@@ -130,7 +130,10 @@ export function MockTestScreen() {
   const subjects = useSubjectsStore((state) => state.subjects);
   const activeSubjectId = useSubjectsStore((state) => state.activeSubjectId);
   const setActiveSubject = useSubjectsStore((state) => state.setActiveSubject);
-  const requestedSubjectId = useSearchParams().get("subjectId");
+  const searchParams = useSearchParams();
+  const requestedSubjectId = searchParams.get("subjectId");
+  const requestedAttemptId = searchParams.get("attemptId");
+  const requestedStatus = searchParams.get("status");
   const appliedPreselectRef = useRef<string | null>(null);
   const [pendingStartSubject, setPendingStartSubject] = useState<string | null>(
     null,
@@ -183,6 +186,19 @@ export function MockTestScreen() {
       pendingStart={
         pendingStartSubject !== null && pendingStartSubject === selectedSubjectId
       }
+      directResume={
+        requestedAttemptId
+          ? {
+              attemptId: requestedAttemptId,
+              status:
+                requestedStatus === "READY" ||
+                requestedStatus === "IN_PROGRESS" ||
+                requestedStatus === "AWAITING_SUBMISSION"
+                  ? requestedStatus
+                  : undefined,
+            }
+          : null
+      }
       onPendingStartConsumed={handlePendingStartConsumed}
       onSelectSubject={(backendId) => {
         if (!backendId) return;
@@ -203,6 +219,7 @@ interface MockTestSessionProps {
   syncedSubjects: SyncedSubjectOption[];
   activeIsLocalOnly: boolean;
   pendingStart: boolean;
+  directResume: { attemptId: string; status?: MockAttemptStatus } | null;
   onPendingStartConsumed: () => void;
   onSelectSubject: (backendId: string | null) => void;
 }
@@ -213,6 +230,7 @@ function MockTestSession({
   syncedSubjects,
   activeIsLocalOnly,
   pendingStart,
+  directResume,
   onPendingStartConsumed,
   onSelectSubject,
 }: MockTestSessionProps) {
@@ -221,6 +239,9 @@ function MockTestSession({
   const [overviewLoading, setOverviewLoading] = useState(subjectId !== null);
   const [overviewError, setOverviewError] = useState<MockTestApiError | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [resumeMissing, setResumeMissing] = useState(false);
+  const [resumeNonce, setResumeNonce] = useState(0);
 
   const [phase, setPhase] = useState<Phase>("start");
   const [booting, setBooting] = useState(subjectId !== null);
@@ -606,6 +627,46 @@ function MockTestSession({
     requestGenerationJob,
     showGeneration,
   ]);
+
+  // Dashboard Resume lands here with the exact attempt id. Start that attempt
+  // and open the question screen; never create a new attempt on this path.
+  useEffect(() => {
+    if (!directResume || !subjectId) return undefined;
+    const requestId = ++bootRequestRef.current;
+    let cancelled = false;
+    const applies = () => !cancelled && bootRequestRef.current === requestId;
+
+    setBooting(true);
+    setResumeError(null);
+    setResumeMissing(false);
+    void (async () => {
+      try {
+        await beginAttempt(directResume.attemptId, directResume.status, applies);
+      } catch (error) {
+        if (!applies()) return;
+        const api = toApiError(error);
+        if (api.status === 404 || api.code === "ATTEMPT_NOT_FOUND") {
+          setResumeMissing(true);
+          setResumeError(messageFor(api));
+        } else if (api.code === "SESSION_SUPERSEDED") {
+          setSuperseded(true);
+        } else {
+          setResumeError(messageFor(api));
+        }
+        setPhase("start");
+      } finally {
+        if (applies()) setBooting(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [directResume?.attemptId, directResume?.status, subjectId, resumeNonce, beginAttempt]);
+
+  const handleResumeRetry = () => {
+    setResumeNonce((nonce) => nonce + 1);
+  };
 
   const handleStart = async () => {
     if (!subjectId) return;
@@ -1062,6 +1123,28 @@ function MockTestSession({
 
   return (
     <div className="mock-test-screen">
+      {resumeError && (
+        <div className="mock-test__resume-error" role="alert">
+          <div>
+            <strong>We couldn't resume this test.</strong>
+            <p className="mock-test__muted">{resumeError}</p>
+          </div>
+          {resumeMissing ? (
+            <a href="/mock-test" className="mock-test__btn mock-test__btn--primary">
+              Back to Mock Test
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="mock-test__btn mock-test__btn--primary"
+              onClick={handleResumeRetry}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {superseded && (
         <div className="mock-test__superseded" role="alert">
           <div>

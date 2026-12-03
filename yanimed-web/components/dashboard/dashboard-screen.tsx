@@ -8,6 +8,7 @@ import { useSubjectsStore } from "@/lib/stores/subjects-store";
 import { discardAttempt } from "@/lib/mock-test-api";
 import {
   DashboardApiError,
+  buildResumeHref,
   getDashboard,
   type DashboardBandLabel,
   type DashboardData,
@@ -123,10 +124,13 @@ export function DashboardScreen() {
   }, [range, requestKey, subjects]);
 
   const handleResume = (item: DashboardUnfinished) => {
-    // Mock Test resumes the unfinished attempt of its active subject.
-    const subject = subjects.find((candidate) => candidate.backendSubjectId === item.subjectId);
+    const subject = subjects.find(
+      (candidate) =>
+        candidate.backendSubjectId === item.subjectId ||
+        candidate.id === item.subjectId,
+    );
     if (subject) setActiveSubject(subject.id);
-    router.push("/mock-test");
+    router.push(buildResumeHref(item));
   };
 
   const handleConfirmDiscard = async () => {
