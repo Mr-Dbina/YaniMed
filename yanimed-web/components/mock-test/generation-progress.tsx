@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, FileText, X } from "lucide-react";
 import {
   MockTestApiError,
@@ -18,6 +18,7 @@ import {
   stepForPhase,
   stepStatus,
 } from "@/lib/mock-test-generation";
+import { ThinkingIndicator } from "@/components/ui/thinking-indicator";
 import { ConfirmDialog } from "@/components/mock-test/confirm-dialog";
 import { StudyAidNotice } from "@/components/mock-test/study-aid-notice";
 import { useGenerationJob } from "@/components/mock-test/use-generation-job";
@@ -42,6 +43,12 @@ const STEP_STATUS_LABEL = {
   current: "In progress",
   pending: "Waiting",
 } as const;
+
+const FALLBACK_THINKING_PHRASES = [
+  "Reading your documents",
+  "Drafting questions",
+  "Checking question quality",
+];
 
 export function GenerationProgress({
   subjectName,
@@ -72,6 +79,12 @@ export function GenerationProgress({
   const paused = isGenerationPaused(state, job?.heartbeatAt ?? null);
   const canCancel = isActiveGenerationState(state);
   const cancelPending = cancelling || state === "CANCELLING";
+
+  const stageLabel = GENERATION_STEPS.find((step) => step.key === currentStep)?.label ?? "";
+  const stagePhrases = useMemo(
+    () => (job?.phase ? [stageLabel] : FALLBACK_THINKING_PHRASES),
+    [job?.phase, stageLabel],
+  );
 
   const completedRef = useRef(false);
   useEffect(() => {
@@ -216,16 +229,12 @@ export function GenerationProgress({
           </p>
         )}
 
-        {completing && (
-          <p className="mock-test__muted" role="status">
-            Starting your Mock Test…
-          </p>
+        {completing && !error && state !== "FAILED" && (
+          <ThinkingIndicator phrases={stagePhrases} />
         )}
 
-        {reconnecting && !error && (
-          <p className="mock-test__muted" role="status">
-            Reconnecting… last known progress is shown.
-          </p>
+        {reconnecting && !error && state !== "FAILED" && (
+          <ThinkingIndicator phrases={stagePhrases} />
         )}
 
         {cancelError && (
@@ -318,13 +327,13 @@ export function GenerationProgress({
               </li>
             ))}
           </ul>
-        ) : (
+        ) : job ? (
           <p className="mock-test__muted">
-            {job
-              ? "No documents are listed for this generation job."
-              : "Loading the documents used for this test…"}
+            No documents are listed for this generation job.
           </p>
-        )}
+        ) : !error && state !== "FAILED" ? (
+          <ThinkingIndicator phrases={FALLBACK_THINKING_PHRASES} />
+        ) : null}
       </div>
 
       <StudyAidNotice />

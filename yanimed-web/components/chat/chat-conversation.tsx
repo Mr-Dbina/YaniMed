@@ -13,6 +13,13 @@ import { requestSubjectAnswer } from "@/lib/backend-api";
 import { loadSessions, saveSession, sessionTitle, type ChatSession } from "@/lib/chat-storage";
 import { useSettings } from "@/lib/settings-context";
 import { addRecording, formatDuration, generatedTitle } from "@/lib/recent-recordings";
+import { ThinkingIndicator } from "@/components/ui/thinking-indicator";
+
+const SUBJECT_ANSWER_PHRASES = [
+  "Reading your question",
+  "Searching your documents",
+  "Putting the answer together",
+];
 
 interface ChatConversationProps {
   onAsked?: (prompt: string) => void;
@@ -784,10 +791,8 @@ export function ChatConversation({ onAsked, disabledReason, subjectId, pdfOpen =
             />
           ))}
 
-          {isPending && (
-            <p className="subject-chat__status" role="status">
-              Thinking…
-            </p>
+          {isPending && !error && (
+            <ThinkingIndicator phrases={SUBJECT_ANSWER_PHRASES} />
           )}
 
         </div>
