@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, SkipForward, Flag } from "lucide-react";
 import type { MockQuestion, QuestionReportReason } from "@/lib/mock-test-api";
 import { ReportQuestionModal } from "@/components/mock-test/report-question-modal";
+import { useShortcut } from "@/components/shortcuts/shortcut-provider";
 
 interface MockTestQuestionProps {
   question: MockQuestion;
@@ -44,6 +45,26 @@ export function MockTestQuestion({
   const [reportError, setReportError] = useState<string | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
   const disabled = busy || readOnly;
+
+  const choicesRef = useRef(question.choices);
+  useEffect(() => {
+    choicesRef.current = question.choices;
+  }, [question.choices]);
+  const pick = (letter: string) => {
+    const choice = choicesRef.current.find((item) => item.letter === letter);
+    if (choice && !disabled) setSelectedChoiceId(choice.id);
+  };
+  useShortcut("pickA", () => pick("A"));
+  useShortcut("pickB", () => pick("B"));
+  useShortcut("pickC", () => pick("C"));
+  useShortcut("pickD", () => pick("D"));
+  useShortcut("answerContinue", () => {
+    const choice = choicesRef.current.find((item) => item.id === selectedChoiceId);
+    if (choice && !disabled) onAnswer(choice.id);
+  });
+  useShortcut("skip", () => {
+    if (!disabled) onSkip();
+  });
   const progressPercent =
     answeredCount === null
       ? 0
@@ -140,6 +161,7 @@ export function MockTestQuestion({
                   >
                     <input
                       type="radio"
+                      data-choice-control="true"
                       name={`question-${question.position}`}
                       value={choice.id}
                       checked={selected}

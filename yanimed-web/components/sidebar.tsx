@@ -30,6 +30,7 @@ import type { Subject } from "@/lib/types";
 import { isMockTestEnabled } from "@/lib/mock-test-flag";
 import { getNavItems } from "@/lib/navigation";
 import { useI18n } from "@/lib/i18n";
+import { useShortcut } from "@/components/shortcuts/shortcut-provider";
 
 const subscribeMounted = () => () => {};
 
@@ -103,6 +104,13 @@ export function Sidebar({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchChats, setSearchChats] = useState<SearchChatItem[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useShortcut("newChat", () => setIsNewSessionOpen(true));
+  useEffect(() => {
+    const openSearch = () => setIsSearchOpen(true);
+    window.addEventListener("yanimed:quick-search", openSearch);
+    return () => window.removeEventListener("yanimed:quick-search", openSearch);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Flag } from "lucide-react";
 import type { NavigatorItem, QuestionReportReason } from "@/lib/mock-test-api";
 import { ReportQuestionModal } from "@/components/mock-test/report-question-modal";
+import { useShortcut } from "@/components/shortcuts/shortcut-provider";
 
 interface PendingEdit {
   position: number;
@@ -52,6 +53,23 @@ export function MockTestReview({
   const current =
     ordered.find((item) => item.position === (currentPosition ?? ordered[0]?.position)) ??
     null;
+
+  const orderedRef = useRef(ordered);
+  const currentRef = useRef(currentPosition);
+  useEffect(() => {
+    orderedRef.current = ordered;
+    currentRef.current = currentPosition;
+  }, [ordered, currentPosition]);
+  const move = (delta: number) => {
+    const list = orderedRef.current;
+    const active = list.findIndex(
+      (item) => item.position === (currentRef.current ?? list[0]?.position),
+    );
+    const next = list[active + delta];
+    if (next) setCurrentPosition(next.position);
+  };
+  useShortcut("previous", () => move(-1));
+  useShortcut("next", () => move(1));
 
   const handleReportSubmit = async (reason: QuestionReportReason, details: string) => {
     if (!current) return;

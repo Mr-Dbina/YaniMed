@@ -7,6 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    display_override: ["window-controls-overlay", "standalone"],
     theme_color: "#FAFAFA",
     background_color: "#FAFAFA",
     icons: [
