@@ -67,7 +67,6 @@
 html {
   color-scheme: light;
   height: 100dvh;
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
@@ -88,8 +87,7 @@ html.dark {
 
 body {
   margin: 0;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100dvh;
   overscroll-behavior: none;
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
@@ -8497,7 +8495,6 @@ html.dark .empty-state__button img {
     padding-top: env(titlebar-area-height, 0px);
   }
 
-  html,
   .app,
   .sidebar,
   .settings-nav {

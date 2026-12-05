@@ -42,15 +42,18 @@ const EYE_SVG = (
 
 const BACK_SVG = (
   <svg
-    width="16"
-    height="16"
+    width="22"
+    height="22"
+    viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
     strokeWidth="2"
     strokeLinecap="round"
     strokeLinejoin="round"
+    aria-hidden="true"
   >
-    <path d="M15 5l-7 7 7 7" />
+    <path d="M19 12H5" />
+    <path d="M12 19l-7-7 7-7" />
   </svg>
 );
 
@@ -628,9 +631,11 @@ export default function LoginPage() {
               <button
                 type="button"
                 className="back"
+                aria-label="Back"
+                title="Back"
                 onClick={() => showView("login")}
               >
-                {BACK_SVG} Back to sign in
+                {BACK_SVG} Back
               </button>
               <h1>Forgot password</h1>
               <p className="sub">
@@ -668,9 +673,11 @@ export default function LoginPage() {
               <button
                 type="button"
                 className="back"
+                aria-label="Back"
+                title="Back"
                 onClick={() => showView("forgot")}
               >
-                {BACK_SVG} Use a different email
+                {BACK_SVG} Back
               </button>
               <h1>Enter code</h1>
               <p className="sub">
@@ -726,6 +733,15 @@ export default function LoginPage() {
               className={`${view === "reset" ? "view active" : "view"}`}
               id="v-reset"
             >
+              <button
+                type="button"
+                className="back"
+                aria-label="Back"
+                title="Back"
+                onClick={() => showView("otp")}
+              >
+                {BACK_SVG} Back
+              </button>
               <h1>New password</h1>
               <p className="sub">
                 Choose a password you haven&apos;t used for this account.
@@ -800,7 +816,7 @@ export default function LoginPage() {
               </form>
             </div>
 
-            <div
+             <div
               className={`${view === "done" ? "view center active" : "view center"}`}
               id="v-done"
             >
@@ -808,11 +824,13 @@ export default function LoginPage() {
               <h1>Password updated</h1>
               <p className="sub">Sign in with your new password to continue.</p>
               <button
-                className="btn"
                 type="button"
+                className="back"
+                aria-label="Back"
+                title="Back"
                 onClick={() => showView("login")}
               >
-                Back to sign in
+                {BACK_SVG} Back
               </button>
             </div>
           </div>

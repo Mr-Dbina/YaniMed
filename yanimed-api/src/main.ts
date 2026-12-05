@@ -38,8 +38,8 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
 
-  await app.listen(port);
-  console.log(`API ready on http://localhost:${port} (docs at /docs)`);
+  await app.listen(port, '127.0.0.1');
+  console.log(`API ready on http://127.0.0.1:${port} (docs at /docs)`);
 }
 
 await bootstrap();
