@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X, AlertTriangle } from "lucide-react";
+import { X, AlertTriangle, Flag } from "lucide-react";
 import type { QuestionReportReason } from "@/lib/mock-test-api";
 
 interface ReportQuestionModalProps {
@@ -53,22 +53,55 @@ export function ReportQuestionModal({
   const [details, setDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
+
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = originalOverflow;
+      previouslyFocusedRef.current?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
 
+  const inFlight = submitting || busy;
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
+    if (inFlight) return;
     setSubmitting(true);
     try {
       await onSubmit(selectedReason, details.trim());
@@ -81,12 +114,21 @@ export function ReportQuestionModal({
   };
 
   return (
-    <>
-      <div className="report-modal__backdrop" onClick={onClose} aria-hidden="true" />
-      <div className="report-modal" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+    <div className="report-modal__overlay" onMouseDown={onClose}>
+      <div
+        ref={dialogRef}
+        className="report-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-modal-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <form onSubmit={handleSubmit} className="report-modal__form">
           <div className="report-modal__header">
             <h2 id="report-modal-title" className="report-modal__title">
+              <span className="report-modal__title-icon" aria-hidden="true">
+                <Flag size={16} />
+              </span>
               Report Question {questionPosition}
             </h2>
             <button
@@ -94,8 +136,8 @@ export function ReportQuestionModal({
               ref={closeRef}
               className="report-modal__close"
               onClick={onClose}
-              disabled={submitting}
-              aria-label="Close report dialog"
+              disabled={inFlight}
+              aria-label="Close report modal"
             >
               <X size={20} aria-hidden="true" />
             </button>
@@ -123,7 +165,7 @@ export function ReportQuestionModal({
                       value={reason.value}
                       checked={selectedReason === reason.value}
                       onChange={() => setSelectedReason(reason.value)}
-                      disabled={submitting}
+                      disabled={inFlight}
                       aria-describedby={`reason-desc-${reason.value}`}
                     />
                     <span className="report-modal__radio" aria-hidden="true" />
@@ -152,7 +194,7 @@ export function ReportQuestionModal({
                 placeholder="Add any context, specific concerns, or suggestions…"
                 rows={4}
                 maxLength={2000}
-                disabled={submitting}
+                disabled={inFlight}
                 className="report-modal__textarea"
               />
               <p className="report-modal__char-count">
@@ -173,20 +215,20 @@ export function ReportQuestionModal({
               type="button"
               className="report-modal__btn report-modal__btn--ghost"
               onClick={onClose}
-              disabled={submitting}
+              disabled={inFlight}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="report-modal__btn report-modal__btn--danger"
-              disabled={submitting}
+              disabled={inFlight}
             >
-              {submitting ? "Submitting…" : "Submit Report"}
+              {inFlight ? "Submitting…" : "Submit Report"}
             </button>
           </div>
         </form>
+      </div>
     </div>
-    </>
   );
 }
