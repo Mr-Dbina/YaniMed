@@ -28,6 +28,9 @@ coverage/
 *.pfx
 credentials.json
 secrets.json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 
 # Logs / OS / MCP
 logs/
