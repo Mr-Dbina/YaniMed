@@ -5044,8 +5044,8 @@ html.dark .empty-state__button img {
 }
 
 .report-modal__btn--ghost {
-  border-color: hsl(var(--primary) / 0.35);
-  background: hsl(var(--card));
+  border-color: hsl(var(--primary) / 0.4);
+  background: transparent;
   color: hsl(var(--primary));
 }
 
