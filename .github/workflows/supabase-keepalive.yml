@@ -1,0 +1,45 @@
+# Keeps the Supabase Free project from auto-pausing by sending one real,
+# read-only database request per day. See docs/supabase-keepalive.md.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read one Subject id through the Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "keepalive: secret SUPABASE_URL or SUPABASE_ANON_KEY is not set, failing job"
+            exit 1
+          fi
+          max=3
+          for attempt in $(seq 1 "$max"); do
+            # Body is discarded; only the status code is printed.
+            if code=$(curl --fail-with-body --silent --show-error --max-time 30 \
+                --output /dev/null --write-out '%{http_code}' \
+                --header "apikey: $SUPABASE_ANON_KEY" \
+                --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
+                "${SUPABASE_URL%/}/rest/v1/Subject?select=id&limit=1"); then
+              echo "keepalive: HTTP $code"
+              exit 0
+            fi
+            if [ "$attempt" -lt "$max" ]; then
+              echo "keepalive: HTTP ${code:-000}, attempt $attempt of $max, retrying in 20s"
+              sleep 20
+            else
+              echo "keepalive: HTTP ${code:-000}, attempt $attempt of $max, failing job"
+            fi
+          done
+          exit 1
