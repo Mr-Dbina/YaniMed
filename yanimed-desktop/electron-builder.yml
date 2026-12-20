@@ -1,0 +1,39 @@
+appId: com.nickhos.yanimed
+productName: YaniMed
+artifactName: YaniMed-Setup-${version}.exe
+npmRebuild: false
+
+directories:
+  output: release
+  buildResources: staged
+
+# Shell code only. The API and web servers ship as plain folders under
+# resources/ (extraResources), outside app.asar, so the Prisma query engine
+# and other native .node files load from disk without asar unpacking.
+files:
+  - dist/**/*
+  - setup/**/*
+  - package.json
+  - "!**/.env*"
+
+# One entry for the whole staged folder: electron-builder always drops the
+# node_modules at the root of an extraResources source, so copying staged/api
+# on its own would lose the API's dependencies. Result: resources/api, resources/web, resources/icon.png.
+extraResources:
+  - from: staged
+    to: .
+    filter: ["**/*", "!**/.env*"]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: staged/icon.png
+
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: YaniMed
+  deleteAppDataOnUninstall: false

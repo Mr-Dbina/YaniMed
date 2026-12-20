@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>YaniMed setup</title>
+  <style>
+    body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0; color: #1f2328; background: #f6f7f9; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 24px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    h2 { font-size: 16px; margin: 28px 0 8px; }
+    p.note { color: #57606a; margin: 0 0 16px; }
+    section { background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
+    button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #8c959f; background: #fff; cursor: pointer; }
+    button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+    ul.rows { list-style: none; padding: 0; margin: 8px 0 0; columns: 2; }
+    ul.rows li { font-family: Consolas, monospace; font-size: 12.5px; padding: 1px 0; break-inside: avoid; }
+    .filled { color: #1a7f37; } .empty { color: #57606a; } .empty.required { color: #cf222e; font-weight: 600; }
+    #message { margin-top: 12px; font-weight: 600; }
+    #message.error { color: #cf222e; }
+    details { margin-top: 12px; }
+    label { display: block; margin: 6px 0 2px; font-family: Consolas, monospace; font-size: 12.5px; }
+    input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid #8c959f; border-radius: 6px; }
+    #starting { display: none; text-align: center; padding-top: 30vh; font-size: 18px; color: #57606a; }
+  </style>
+</head>
+<body>
+  <div id="starting">Starting YaniMed… this can take up to a minute.</div>
+  <main id="setup">
+    <h1>Set up YaniMed</h1>
+    <p class="note">Settings are stored encrypted on this computer. Only names and filled/empty status are shown here, never values.</p>
+
+    <section>
+      <h2>Option 1: Import from existing .env files</h2>
+      <p class="note">API: pick <code>yanimed-api\.env</code> (select <code>.env.local</code> too if you have one). Web: pick <code>yanimed-web\.env.local</code>.</p>
+      <button id="import-api">Choose API env file…</button>
+      <button id="import-web">Choose web env file…</button>
+    </section>
+
+    <section>
+      <h2>Option 2: Manual entry</h2>
+      <p class="note">Fill only what you want to set or change. Empty fields keep the current value.</p>
+      <details>
+        <summary>API variables</summary>
+        <form id="manual-api"></form>
+        <button id="apply-api">Apply API values</button>
+      </details>
+      <details>
+        <summary>Web variables (server-side only)</summary>
+        <form id="manual-web"></form>
+        <button id="apply-web">Apply web values</button>
+      </details>
+    </section>
+
+    <section>
+      <h2>API variables</h2>
+      <ul class="rows" id="rows-api"></ul>
+      <h2>Web variables</h2>
+      <p class="note">NEXT_PUBLIC values are built into the app at build time; their status here is informational.</p>
+      <ul class="rows" id="rows-web"></ul>
+    </section>
+
+    <button class="primary" id="save">Save and start YaniMed</button>
+    <div id="message"></div>
+  </main>
+  <script src="setup.js"></script>
+</body>
+</html>

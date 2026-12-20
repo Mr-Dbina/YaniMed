@@ -1,0 +1,20 @@
+{
+  "name": "yanimed-desktop",
+  "productName": "YaniMed",
+  "version": "0.1.0",
+  "description": "Windows desktop shell for YaniMed",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json && electron .",
+    "stage": "node scripts/stage.js",
+    "dist": "npm run stage && tsc -p tsconfig.json && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Desktop shell (yanimed-desktop) needs a self-contained server; normal builds are unchanged.
+  ...(process.env.DESKTOP_BUILD === "1" ? { output: "standalone" as const } : {}),
   experimental: {
     agentUpgrade: "security",
     optimizePackageImports: ["lucide-react"],
