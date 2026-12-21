@@ -4,9 +4,20 @@ const $ = (id) => document.getElementById(id);
 
 function showStarting() {
   const starting = location.hash === '#starting';
-  $('starting').style.display = starting ? 'block' : 'none';
+  $('starting').style.display = starting ? 'flex' : 'none';
   $('setup').style.display = starting ? 'none' : 'block';
+  document.body.classList.toggle('starting', starting);
+  document.title = starting ? 'YaniMed' : 'YaniMed setup';
+  // Reached via hashchange after Save, the hidden video may not have autoplayed yet.
+  if (starting) $('splash-video').play().catch(() => {});
 }
+
+function showSplashFallback() {
+  $('splash-video').hidden = true;
+  $('splash-fallback').hidden = false;
+}
+$('splash-video').addEventListener('error', showSplashFallback);
+if ($('splash-video').error) showSplashFallback();
 
 function message(text, isError) {
   $('message').textContent = text;

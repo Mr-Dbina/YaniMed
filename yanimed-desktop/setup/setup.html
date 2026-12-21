@@ -21,11 +21,19 @@
     details { margin-top: 12px; }
     label { display: block; margin: 6px 0 2px; font-family: Consolas, monospace; font-size: 12.5px; }
     input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid #8c959f; border-radius: 6px; }
-    #starting { display: none; text-align: center; padding-top: 30vh; font-size: 18px; color: #57606a; }
+    #starting { display: none; height: 100vh; flex-direction: column; align-items: center; justify-content: center; }
+    body.starting { background: #fff; }
+    #splash-video { max-width: min(480px, 80vw); max-height: 60vh; }
+    #splash-fallback { font-size: 40px; font-weight: 600; color: #1f2328; }
+    #starting .status { margin: 16px 0 0; font-size: 13px; color: #8c959f; }
   </style>
 </head>
 <body>
-  <div id="starting">Starting YaniMed… this can take up to a minute.</div>
+  <div id="starting">
+    <video id="splash-video" src="./splash.mp4" autoplay muted playsinline></video>
+    <div id="splash-fallback" hidden>YaniMed</div>
+    <p class="status">Starting YaniMed…</p>
+  </div>
   <main id="setup">
     <h1>Set up YaniMed</h1>
     <p class="note">Settings are stored encrypted on this computer. Only names and filled/empty status are shown here, never values.</p>

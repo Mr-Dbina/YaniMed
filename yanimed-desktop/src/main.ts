@@ -273,6 +273,7 @@ function createWindow(): void {
     show: false,
     title: 'YaniMed',
     icon: iconPath(),
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -315,17 +316,6 @@ function openExternal(url: string): void {
 }
 
 function buildMenus(): void {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [
-      { label: 'Reset configuration', click: () => void resetConfiguration() },
-      { label: 'Open logs folder', click: () => void shell.openPath(logsDir) },
-      { type: 'separator' },
-      { label: 'Quit', click: quit },
-    ] },
-    { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
-  ]));
-
   tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 }));
   tray.setToolTip('YaniMed');
   const refresh = () => tray?.setContextMenu(Menu.buildFromTemplate([
@@ -335,6 +325,7 @@ function buildMenus(): void {
       click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); refresh(); },
     },
     { label: 'Open logs folder', click: () => void shell.openPath(logsDir) },
+    { label: 'Reset configuration', click: () => void resetConfiguration() },
     { type: 'separator' },
     { label: 'Quit', click: quit },
   ]));
@@ -419,6 +410,8 @@ if (!app.requestSingleInstanceLock()) {
     fs.mkdirSync(logsDir, { recursive: true });
     log(`shell start ${app.getVersion()} packaged=${app.isPackaged}`);
     registerIpc();
+    // No File/Edit/View bar; Windows inputs keep Ctrl+C/V/A natively without an edit menu.
+    Menu.setApplicationMenu(null);
     createWindow();
     buildMenus();
     const cfg = loadConfig();
